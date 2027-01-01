@@ -51,6 +51,7 @@ class MainActivity : Activity() {
         setContentView(root)
         @Suppress("DEPRECATION") run { window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY }
         player = Player(this, surface, { place(); draw() }, { vodEnded() }, { subs.setCues(it) })
+        player.onStuck = { stuck() }
         Core.onRedraw = { draw() }
         Core.onData = { n -> sync(); (stack.lastOrNull() as? ChannelScreen)?.shown()
             if (n > 0) toast((if (n == 1) "1 neues Bouquet" else "$n neue Bouquets") + " vom Anbieter" + (if (Core.str("newgrp", "Anzeigen") == "Ausblenden") " (ausgeblendet)" else ""), 5000) }
@@ -62,7 +63,10 @@ class MainActivity : Activity() {
     }
 
     private var ticks = 0
-    private val tick = object : Runnable { override fun run() { draw(); if (mode == Mode.VOD && player.playing) saveVod(); if (++ticks % 60 == 0) Core.autoRefresh(); stage.postDelayed(this, 1000 - System.currentTimeMillis() % 1000) } }
+    private val tick = object : Runnable { override fun run() { draw(); if (mode == Mode.VOD && player.playing) saveVod(); if (++ticks % 60 == 0) Core.autoRefresh()
+        // laenger als 15 Sekunden kein Bild: Ausweichquelle suchen
+        waiting = if (mode == Mode.LIVE && player.buffering && player.playing && player.url.isNotEmpty()) waiting + 1 else 0; if (waiting == 15) stuck()
+        stage.postDelayed(this, 1000 - System.currentTimeMillis() % 1000) } }
 
     // --- Server und Sender
     fun startServer(s: Server, force: Boolean = false, then: (() -> Unit)? = null) {
@@ -90,8 +94,33 @@ class MainActivity : Activity() {
 
     private val startLive = Runnable {
         val c = channel ?: return@Runnable; val s = Core.data?.server ?: return@Runnable
-        if (s.xtream) { val x = Xtream(s); player.play(x.liveUrl(c), true, s.ua, 0, x.liveUrl(c, if (s.format == "ts") "m3u8" else "ts")) } else player.play(c.url, true, c.ua.ifBlank { s.ua })
+        other = null; sources = null; tried.clear(); gaveUp = false; stream(s, c)
     }
+    private fun stream(s: Server, c: Channel) { waiting = 0
+        if (s.xtream) { val x = Xtream(s); player.play(x.liveUrl(c), true, s.ua, 0, x.liveUrl(c, if (s.format == "ts") "m3u8" else "ts")) } else player.play(c.url, true, c.ua.ifBlank { s.ua }) }
+
+    // --- Ausweichquelle: gleicher Sender in anderer Qualitaet oder von einem anderen Server
+    var other: Similar.Source? = null; private var sources: List<Similar.Source>? = null; private val tried = HashSet<String>(); private var gaveUp = false; private var waiting = 0
+    private fun withSources(f: (List<Similar.Source>) -> Unit) { val c = channel ?: return; val d = Core.data ?: return; sources?.let { f(it); return }
+        Core.io.execute { val l = try { Similar.find(d, c) } catch (e: Throwable) { emptyList() }; Core.ui.post { if (channel === c && mode == Mode.LIVE) { sources = l; f(l) } } } }
+    fun useSource(q: Similar.Source) { other = q; tried.add(q.server.id + q.ch.key); stream(q.server, q.ch); showBar(6000); toast("Ausweichquelle: ${q.ch.name}" + (if (q.server !== Core.data?.server) " (${q.server.name})" else ""), 4000) }
+    fun stuck() {
+        val m = Core.str("altsrc", "Automatisch"); if (mode != Mode.LIVE || m == "Aus" || gaveUp) return
+        withSources { l -> val n = l.firstOrNull { it.server.id + it.ch.key !in tried }
+            if (n == null) { gaveUp = true; if (l.isNotEmpty()) { toast("Auch die Ausweichquellen laufen nicht", 5000); val c = channel; val s = Core.data?.server; if (c != null && s != null) { other = null; stream(s, c) } } }
+            else if (m == "Automatisch") useSource(n)
+            else if (stack.isEmpty()) { gaveUp = true; push(Choice(this, "Der Sender hängt. Ausweichen?", l.map { label(it) } + "Weiter versuchen", 0) { i -> l.getOrNull(i)?.let { useSource(it) } }) } }
+    }
+    private fun label(q: Similar.Source) = q.ch.name + (if (q.server !== Core.data?.server) "  ·  ${q.server.name}" else "")
+    fun pickSource() { if (mode != Mode.LIVE || channel == null) { toast("Nur beim Live-Fernsehen möglich"); return }
+        withSources { l -> if (l.isEmpty()) toast("Für diesen Sender gibt es keine andere Quelle", 4500)
+            else push(Choice(this, "Quelle für ${channel!!.name}", listOf("Original") + l.map { label(it) }, 1 + l.indexOfFirst { it === other }) { i -> if (i == 0) { startLive.run(); showBar() } else useSource(l[i - 1]) }) } }
+
+    /** Gepruefte Sicherung nach Rueckfrage einspielen. */
+    fun offerRestore(b: Core.BackupInfo) { val n = b.servers
+        push(Choice(this, "Sicherung vom ${Skin.short(b.at)} ${Skin.clock(b.at)} einspielen?", listOf("Ja, alles hier ersetzen  (${n.size} Server: ${n.take(3).joinToString()})", "Nein"), 0) { if (it == 0) {
+            player.stop(); mode = Mode.LIVE; channel = null; previous = null; playlist = emptyList(); MovieScreen.last = null; Core.restore(b); Skin.load(); applyRate(); closeAll()
+            val s = Core.active; if (s == null) push(SetupScreen(this, true)) else { toast("Sicherung eingespielt", 4000); startServer(s, true) } } }) }
     fun zap(c: Channel, group: String, delay: Long = 0) {
         val d = Core.data ?: return
         channel?.let { if (it.key != c.key) previous = groupId to it }

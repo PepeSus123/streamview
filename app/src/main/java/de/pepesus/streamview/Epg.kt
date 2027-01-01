@@ -34,6 +34,14 @@ class Epg(ctx: Context) : SQLiteOpenHelper(ctx, "epg.db", null, 1) {
         return l
     }
 
+    fun search(s: Server, q: String, from: Long): List<Pair<String, Event>> {
+        val sh = s.epgShift * 60L; val l = ArrayList<Pair<String, Event>>(); fun p(x: String) = "%" + x.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        // LIKE kennt bei Umlauten keine Gross-/Kleinschreibung, deshalb mehrere Schreibweisen
+        readableDatabase.rawQuery("SELECT ch,st,en,t,d FROM ev WHERE s=? AND g=? AND en>? AND (t LIKE ? ESCAPE '\\' OR t LIKE ? ESCAPE '\\' OR t LIKE ? ESCAPE '\\') LIMIT 3000",
+            arrayOf(s.id, "${gen(s).first}", "${from - sh}", p(q), p(q.lowercase()), p(q.lowercase().replaceFirstChar { it.uppercase() }))).use {
+            while (it.moveToNext()) l.add(it.getString(0) to Event(it.getLong(1) + sh, it.getLong(2) + sh, it.getString(3), it.getString(4))) }
+        return l
+    }
     /** Sofort aus dem Speicher, sonst im Hintergrund nachladen und danach neu zeichnen. */
     fun near(s: Server, c: Channel): List<Event>? {
         val k = s.id + c.epgKey

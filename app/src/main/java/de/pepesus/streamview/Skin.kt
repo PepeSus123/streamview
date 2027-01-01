@@ -13,9 +13,11 @@ object Skin {
     const val WHITE = Color.WHITE
     const val KEYRED = 0xFFE02020.toInt(); const val KEYGREEN = 0xFF20C020.toInt(); const val KEYYELLOW = 0xFFE8D800.toInt(); const val KEYBLUE = 0xFF2070F0.toInt()
     const val GREY = 0xFFA0A0A0.toInt(); const val PRIME = 0xFF70AD11.toInt(); const val BORDER = 0xFF3F3F3F.toInt()
-    val accents = linkedMapOf("Orange (Kraven)" to 0xFFF0A30A.toInt(), "Gelb" to 0xFFFFE040.toInt(), "Hellblau" to 0xFF6AB7FF.toInt(), "Grün" to 0xFF8BD450.toInt(), "Weiß" to 0xFFE0E0E0.toInt(), "Rosa" to 0xFFF472D0.toInt())
+    val accents = linkedMapOf("Orange" to 0xFFF5871F.toInt(), "Orange kräftig" to 0xFFFF6A14.toInt(), "Gold (Kraven-Standard)" to 0xFFF0A30A.toInt(), "Gelb" to 0xFFFFE040.toInt(), "Hellblau" to 0xFF6AB7FF.toInt(), "Grün" to 0xFF8BD450.toInt(), "Weiß" to 0xFFE0E0E0.toInt(), "Rosa" to 0xFFF472D0.toInt())
     val selections = linkedMapOf("Blau (Kraven)" to 0xFF0050EF.toInt(), "Rot" to 0xFFA20025.toInt(), "Grün" to 0xFF1F7A1F.toInt(), "Violett" to 0xFF6A00FF.toInt(), "Petrol" to 0xFF007A87.toInt(), "Braun" to 0xFF7A4B1A.toInt(), "Grau" to 0xFF505050.toInt())
     val bars = linkedMapOf("Schwarz" to 0xFF000000.toInt(), "Dunkelblau (Kraven)" to 0xFF00004B.toInt(), "Dunkelrot" to 0xFF3C0000.toInt(), "Dunkelgrün" to 0xFF002A00.toInt(), "Violett" to 0xFF26003C.toInt(), "Grau" to 0xFF242424.toInt())
+    val progs = linkedMapOf("Orange-Rot (Kraven)" to 0xFFC3461B.toInt(), "Bunt" to 0, "Grün" to 0xFF70AD11.toInt(), "Blau" to 0xFF1BA1E2.toInt(), "Grau" to 0xFF999999.toInt())
+    var prog = 0
     val transs = linkedMapOf("Deckend" to 255, "Leicht" to 225, "Mittel (Kraven)" to 205, "Stark" to 160)
     var accent = 0; var sel = 0; var bar = 0; var alpha = 205; var fade = false
     lateinit var regular: Typeface; lateinit var bold: Typeface
@@ -23,6 +25,7 @@ object Skin {
     fun load() {
         accent = accents[Core.str("accent")] ?: accents.values.first(); sel = selections[Core.str("sel")] ?: selections.values.first()
         bar = bars[Core.str("bar")] ?: bars.values.first(); alpha = transs[Core.str("trans")] ?: 205
+        prog = progs[Core.str("prog")] ?: progs.values.first()
         fade = Core.on("fade", false)
         regular = Typeface.createFromAsset(Core.ctx.assets, "regular.ttf"); bold = Typeface.createFromAsset(Core.ctx.assets, "bold.ttf")
     }
@@ -76,13 +79,13 @@ class G {
 
     /** Kraven-Fortschritt: duenne Linie, darauf Verlauf gruen-gelb-rot. */
     fun progress(x: Float, y: Float, w: Float, f: Float, h: Float = 5f, line: Int = Skin.WHITE) {
-        rect(x, y + h / 2 - .5f, w, 1f, line); if (f <= 0) return
+        rect(x, y + h / 2 - .5f, w, 1f, line); if (f <= 0) return; if (Skin.prog != 0) { rect(x, y, w * f.coerceAtMost(1f), h, Skin.prog); return }
         p.style = Paint.Style.FILL; p.color = -1
         p.shader = LinearGradient(x, 0f, x + w, 0f, intArrayOf(0xFF20B020.toInt(), 0xFFE8D820.toInt(), 0xFFE01818.toInt()), null, Shader.TileMode.CLAMP)
         c.drawRect(x, y, x + w * f, y + h, p); p.shader = null
     }
     /** Gefuellter Balken in den Kraven-Farben, der Verlauf gilt fuer die volle Breite. */
-    fun progressFill(x: Float, y: Float, w: Float, h: Float, f: Float) { if (f <= 0) return; p.style = Paint.Style.FILL; p.color = -1
+    fun progressFill(x: Float, y: Float, w: Float, h: Float, f: Float) { if (f <= 0) return; if (Skin.prog != 0) { rect(x, y, w * f, h, Skin.prog); return }; p.style = Paint.Style.FILL; p.color = -1
         p.shader = LinearGradient(x, 0f, x + w, 0f, intArrayOf(0xFF20B020.toInt(), 0xFFE8D820.toInt(), 0xFFE01818.toInt()), null, Shader.TileMode.CLAMP); c.drawRect(x, y, x + w * f, y + h, p); p.shader = null }
     fun image(b: Bitmap, x: Float, y: Float, w: Float, h: Float) {
         val s = minOf(w / b.width, h / b.height); val dw = b.width * s; val dh = b.height * s
@@ -123,7 +126,7 @@ class G {
         if (Skin.fade) { vgrad(0f, 0f, 1280f, 95f, Skin.bar, Skin.mix(Skin.bar, 0)); vgrad(0f, 600f, 1280f, 120f, Skin.mix(Skin.bar, 0), Skin.bar) }
         text(title, 42f, 12f, 1000f, 46f, 32f, Skin.accent, A.L, true); text(Skin.clock(nowSec()), 1138f, 20f, 100f, 30f, 25f, Skin.WHITE, A.R)
     }
-    fun selection(x: Float, y: Float, w: Float, h: Float) = vgrad(x, y, w, h, Skin.sel, Color.rgb(Color.red(Skin.sel) * 6 / 10, Color.green(Skin.sel) * 6 / 10, Color.blue(Skin.sel) * 6 / 10))
+    fun selection(x: Float, y: Float, w: Float, h: Float) { rect(x, y, w, h, Skin.sel); frame(x, y, w, h, 1f, 0xB0FFFFFF.toInt()) }
 }
 
 /** Listenfeld mit seitenweisem Blaettern wie bei Enigma2. */
@@ -138,6 +141,6 @@ class ListBox(var x: Float, val y: Float, var w: Float, val rowH: Float, val row
         clamp(); val t = top
         for (k in 0 until rows) { val i = t + k; if (i >= size) break; val yy = y + k * rowH; val s = i == sel; if (s) g.selection(x, yy, w, rowH); row(i, yy, s) }
         if (size > rows) { val h = rows * rowH; val pages = (size + rows - 1) / rows; val bh = maxOf(24f, h / pages); val by = y + (h - bh) * (t / rows) / maxOf(1, pages - 1)
-            g.rect(x + w + 6, y, 1f, h, 0xFF606060.toInt()); g.rect(x + w + 4, by, 5f, bh, Skin.WHITE) }
+            g.frame(x + w + 4, y, 8f, h, 1f, 0xFFC8C8C8.toInt()); g.rect(x + w + 4, by, 8f, bh, 0xFFC8C8C8.toInt()) }
     }
 }

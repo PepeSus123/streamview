@@ -1,13 +1,21 @@
 package de.pepesus.streamview
 
 /** Filme und Serien im Aufbau der Kraven-MovieSelection mit grossem Cover. */
-class MovieScreen(a: MainActivity, private var series: Boolean) : Screen(a) {
-    companion object { var last: MovieScreen? = null; private val epi = Regex("[\\s._-]*[Ss]\\d{1,2}\\s*[Ee]\\d{1,3}.*$") }
+class MovieScreen(a: MainActivity, private var series: Boolean, private val preset: Preset? = null) : Screen(a) {
+    class Preset(val title: String, val items: List<Vod>, val sel: Int)
+    companion object { var last: MovieScreen? = null
+        private val kept = HashMap<String, Pair<Long, java.lang.ref.SoftReference<List<Vod>>>>()
+        /** Komplette Film- oder Serienliste, eine Stunde im Speicher gehalten. Im Hintergrund aufrufen. */
+        fun catalog(d: ServerData, series: Boolean): List<Vod> { val s = d.server; if (!s.xtream) return local(d.vodM3u, series); val k = s.id + series
+            synchronized(kept) { kept[k]?.let { (t, r) -> if (nowSec() - t < 3600) r.get()?.let { return it } } }
+            val l = if (series) Xtream(s).series(null) else Xtream(s).vod(null); synchronized(kept) { kept[k] = nowSec() to java.lang.ref.SoftReference(l) }; return l }
+        private fun local(m3u: List<Vod>, series: Boolean): List<Vod> = if (!series) m3u.filter { it.label.isEmpty() } else m3u.filter { it.label.isNotEmpty() }.groupBy { it.title.replace(epi, "").trim() to it.cat }.map { (k, v) -> Vod("g" + k.first.hashCode(), k.first, k.first, v[0].cover, k.second, "", true, v.last().added) }
+        private val epi = Regex("[\\s._-]*[Ss]\\d{1,2}\\s*[Ee]\\d{1,3}.*$") }
     private class Level(val title: String, val cats: List<Category>?, val items: List<Vod>, var sel: Int = 0, val eps: Boolean = false, val raw: List<Vod> = items)
     private val stackL = ArrayList<Level>(); private val list = ListBox(36f, 77f, 760f, 35f, 16)
     private val s = Core.data!!.server; private val m3u = Core.data!!.vodM3u; private var busy = false; private var err = ""; private var token = 0
     private var sort = Core.str("vodsort", "2").toIntOrNull() ?: 2; private var all: List<Vod>? = null; private var cats: List<Category> = emptyList(); private var off = HashSet<String>()
-    init { root() }
+    init { if (preset != null) open(Level(preset.title, null, preset.items, preset.sel)) else root() }
     override fun shown() { last = this; if (cats.isNotEmpty() && Core.list(hk(), s).toHashSet() != off) rootLevel() }
     private fun hk() = if (series) "hides" else "hidem"
     override val pig: android.graphics.RectF? = null
@@ -28,8 +36,8 @@ class MovieScreen(a: MainActivity, private var series: Boolean) : Screen(a) {
         val head = listOf(Category("*cont", "Weiterschauen"), Category("*new", if (series) "Zuletzt aktualisiert" else "Neu hinzugefügt"), Category("*all", if (series) "Alle Serien" else "Alle Filme"))
         open(Level(if (series) "Serien" else "Filme", head + cats.filter { it.id !in off }, emptyList()))
     }
-    private fun src(): List<Vod> = if (!series) m3u.filter { it.label.isEmpty() } else m3u.filter { it.label.isNotEmpty() }.groupBy { it.title.replace(epi, "").trim() to it.cat }.map { (k, v) -> Vod("g" + k.first.hashCode(), k.first, k.first, v[0].cover, k.second, "", true, v.last().added) }
-    private fun loadAll(): List<Vod> = all ?: (if (!s.xtream) src() else if (series) Xtream(s).series(null) else Xtream(s).vod(null)).also { all = it }
+    private fun src(): List<Vod> = local(m3u, series)
+    private fun loadAll(): List<Vod> = all ?: catalog(Core.data!!, series).also { all = it }
     /** Alles ausser den ausgeblendeten Kategorien. */
     private fun shownAll() = loadAll().let { l -> if (off.isEmpty()) l else l.filter { it.cat !in off } }
     private fun sorted(l: List<Vod>) = when (sort) { 1 -> l.sortedBy { it.title.lowercase() }; 2 -> l.sortedByDescending { it.added }; else -> l }
@@ -82,7 +90,7 @@ class MovieScreen(a: MainActivity, private var series: Boolean) : Screen(a) {
         val l = stackL.lastOrNull()
         when (k) { K.UP -> { list.move(-1, rep); dwell() }; K.DOWN -> { list.move(1, rep); dwell() }; K.REW, K.CHUP -> { list.page(-1); dwell() }; K.FF, K.CHDN -> { list.page(1); dwell() }
             K.OK, K.RIGHT -> if (rep) {} else if (!busy && l != null) { l.sel = list.sel; if (l.cats != null) l.cats.getOrNull(list.sel)?.let { openCat(it) } else l.items.getOrNull(list.sel)?.let { if (k == K.OK || it.series) openItem(it) } } else if (l == null && !busy) root()
-            K.BACK -> { if (back()) return true; token++; a.closeAll() }
+            K.BACK -> { if (back()) return true; token++; if (preset != null) a.pop() else a.closeAll() }
             K.LEFT, K.RED -> if (!rep) back(); K.GREEN, K.PLAY -> { series = !series; root() }; K.BLUE -> search()
             K.MENU, K.OKLONG, K.YELLOW -> { val r = ArrayList<Pair<String, () -> Unit>>(); r.add((if (series) "Serie suchen" else "Film suchen") to { search() })
                 if (l?.eps != true && !busy) for ((n, x) in listOf(2 to "Neueste zuerst", 1 to "A bis Z", 0 to "Reihenfolge vom Server")) r.add("Sortieren: $x" + (if (sort == n) "  (aktiv)" else "") to { order(n) })

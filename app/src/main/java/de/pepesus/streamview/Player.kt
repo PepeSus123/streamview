@@ -24,6 +24,8 @@ class Player(private val ctx: Context, val surface: SurfaceView, val changed: ()
     var error = ""; private set
     var buffering = false; private set
     private var pausedAt = 0L
+    /** Live-Stream kommt trotz neuer Versuche nicht in Gang. */
+    var onStuck: () -> Unit = {}
     val playing get() = x?.playWhenReady == true
     val position get() = x?.currentPosition ?: 0
     val duration get() = x?.duration?.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0
@@ -75,12 +77,12 @@ class Player(private val ctx: Context, val surface: SurfaceView, val changed: ()
             e.errorCode in 5000..5999 -> "Tonausgabe fehlgeschlagen"
             else -> "Stream nicht lesbar"
         }
-        // Manche Server liefern nur eines der beiden Formate aus
-        val a = alt; if (a != null && tries == 1) { alt = url; url = a; hls = a.contains(".m3u8") }
-        if (e.errorCode !in 4000..4999) again()
+        // Manche Server liefern nur eines der beiden Formate aus: nach dem ersten Fehlversuch abwechseln
+        val a = alt; if (a != null && tries >= 1) { alt = url; url = a; hls = a.contains(".m3u8") }
+        if (e.errorCode !in 4000..4999) again() else if (live) Core.ui.post { onStuck() }
         changed()
     }
-    private fun again() { if (tries++ < 8) { Core.ui.removeCallbacks(retry); Core.ui.postDelayed(retry, minOf(8000L, 600L * (1 shl minOf(tries, 4)))) } }
+    private fun again() { if (tries++ < 8) { Core.ui.removeCallbacks(retry); Core.ui.postDelayed(retry, minOf(8000L, 600L * (1 shl minOf(tries, 4)))) }; if (live && tries == 3) Core.ui.post { onStuck() } }
 
     fun play(u: String, isLive: Boolean, agent: String, from: Long = 0, alternative: String? = null) {
         url = u; live = isLive; ua = agent; tries = 0; error = ""; alt = alternative; lastPos = from

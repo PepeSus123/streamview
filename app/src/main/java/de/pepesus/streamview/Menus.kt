@@ -68,9 +68,12 @@ class MainMenu(a: MainActivity) : RowScreen(a, "Hauptmenü") {
         Row("Multi-EPG", help = "Programmraster für das aktuelle Bouquet.") { if (a.channel != null) a.push(MultiEpg(a)) },
         Row("Filme", help = "Filme des Servers mit Cover, Suche und Weiterschauen.") { a.openMovies(false) },
         Row("Serien", help = "Serien mit allen Folgen; die nächste Folge startet automatisch.") { a.openMovies(true) },
+        Row("Überall suchen", help = "Ein Begriff, Treffer aus Sendern, EPG, Filmen und Serien.") { if (Core.data == null) a.toast("Kein Server aktiv") else a.push(SearchScreen(a)) },
+        Row("Andere Quelle für diesen Sender", help = "Derselbe Sender in anderer Qualität oder von einem deiner anderen Server.") { a.closeAll(); a.pickSource() },
         Row("Ton, Untertitel und Bild", help = "Tonspur, Untertitel und Bildformat.") { a.closeAll(); a.tracks() },
         Row("Vorheriger Sender", help = "Zurück zum zuletzt gesehenen Sender. Schneller: Zurück-Taste lange drücken.") { a.closeAll(); a.recall() },
         Row("Server verwalten", help = "Server hinzufügen, ändern, löschen oder umschalten.") { a.push(ServerScreen(a)) },
+        Row("Sichern und übertragen", help = "Server, Favoriten, Reihenfolge und Einstellungen sichern, einspielen oder auf ein anderes Fire TV übertragen.") { a.push(BackupScreen(a)) },
         Row("Einstellungen", help = "Farben, Bedienung, Bildrate und Puffer.") { a.push(SettingsScreen(a)) },
         Row("Sender und EPG neu laden", help = "Holt Senderliste und EPG sofort neu. Automatisch passiert das alle 12 Stunden.") { val s = Core.active; if (s != null) { a.closeAll(); a.toast("Wird neu geladen …"); a.startServer(s, true) { a.toast("Senderliste ist aktuell") } } },
         Row("Nach Updates suchen", { BuildConfig.VERSION_NAME }, "Holt neue Versionen von GitHub und installiert sie direkt.") { if (it == 0) Updater.check(a, false) },
@@ -89,6 +92,7 @@ class SettingsScreen(a: MainActivity) : RowScreen(a, "Einstellungen") {
         sw("Farbverlauf oben und unten", "fade", false, "Der weiche Übergang in der Farbe der Infobar, wie beim Kraven-Skin.") { Skin.load() },
         pick("Farbe der Auswahl", "sel", Skin.selections.keys.toList(), Skin.selections.keys.first(), "Balken in allen Listen.") { Skin.load() },
         pick("Zweite Schriftfarbe", "accent", Skin.accents.keys.toList(), Skin.accents.keys.first(), "Überschriften, laufende Sendungen in Klammern und die nächste Sendung.") { Skin.load() },
+        pick("Farbe der Balken", "prog", Skin.progs.keys.toList(), Skin.progs.keys.first(), "Fortschritt der Sendung in Kanalliste, EPG und Infobar.") { Skin.load() },
         pick("Hintergrund", "trans", Skin.transs.keys.toList(), "Mittel (Kraven)", "Wie stark das Fernsehbild durch Listen ohne Mini-TV scheint.") { Skin.load() },
         sw("Mini-TV in der Kanalliste", "minitv", true, "Das laufende Bild verkleinert neben der Liste. Ohne Mini-TV läuft es im Hintergrund weiter.") { a.place() },
         sw("Erst Vorschau, dann Vollbild", "preview", false, "Ein: Das erste OK schaltet im Mini-TV um, das zweite OK schließt die Liste."),
@@ -98,6 +102,7 @@ class SettingsScreen(a: MainActivity) : RowScreen(a, "Einstellungen") {
         pick("Infobar anzeigen für", "bartime", listOf("3 s", "5 s", "8 s", "12 s"), "5 s", "Anzeigedauer nach dem Umschalten."),
         pick("Bildrate", "rate", listOf("Automatisch", "50 Hz", "60 Hz"), "Automatisch", "Deutsches Fernsehen sendet mit 50 Bildern. Mit „50 Hz“ laufen Schwenks und Laufschriften ruhiger.") { a.applyRate() },
         pick("Bildformat", "aspect", listOf("Original", "Zoom", "Strecken"), "Original", "Original zeigt das ganze Bild, Zoom füllt den Schirm.") { a.place() },
+        pick("Ausweichquelle bei Hängern", "altsrc", listOf("Automatisch", "Nachfragen", "Aus"), "Automatisch", "Läuft ein Sender nicht, nimmt StreamView denselben in anderer Qualität oder von einem deiner anderen Server. Dort zählt das als Verbindung."),
         pick("Sender vom Server laden", "evch", Core.every.keys.toList(), "Alle 12 Stunden", "Läuft still im Hintergrund, auch während du schaust. Favoriten, Reihenfolge und ausgeblendete Bouquets bleiben erhalten. Filme und Serien werden immer frisch geladen."),
         pick("EPG laden", "evepg", Core.every.keys.toList(), "Alle 12 Stunden", "Bei großen Anbietern dauert das EPG am längsten. Es reicht etwa drei Tage voraus."),
         pick("Neue Bouquets vom Anbieter", "newgrp", listOf("Anzeigen", "Ausblenden"), "Anzeigen", "Was passieren soll, wenn der Anbieter neue Bouquets hinzufügt. „Ausblenden“ hält deine Liste, wie sie ist."),
@@ -145,13 +150,13 @@ class ServerEdit(a: MainActivity, private val old: Server?, type: String = "xtre
     }
 }
 
-/** Einrichtung per Handy/PC im gleichen Netz oder direkt am Fernseher. */
-class SetupScreen(a: MainActivity, private val first: Boolean) : RowScreen(a, if (first) "StreamView by PepeSus" else "Server hinzufügen") {
+/** Gemeinsame Grundlage fuer Einrichtung und Sicherung per Handy/PC im gleichen Netz. */
+abstract class WebScreen(a: MainActivity, title: String, private val backup: Boolean) : RowScreen(a, title) {
     override val pig: RectF? = null
-    private var web: WebSetup? = null; private var qr: Bitmap? = null; private var url = ""; private var note = ""
-    override fun build() = listOf(Row("Xtream-Zugang hier eintragen") { a.push(ServerEdit(a, null, "xtream")) }, Row("M3U-Link hier eintragen") { a.push(ServerEdit(a, null, "m3u")) }) + (if (first) emptyList() else listOf(Row("Zurück") { a.pop() }))
-    override fun shown() { super.shown(); if (web == null) { val w = WebSetup { s, res -> Core.ui.post { note = "Zugangsdaten werden geprüft …"; a.draw(); ServerEdit.add(a, s, null) { e -> note = e ?: ""; res(e); if (e == null) { a.closeAll(); a.toast("„${s.name}“ ist eingerichtet") } } } }
-        val ip = w.start(); if (ip != null) { web = w; url = "http://$ip:${w.port}"; qr = code("$url/?pin=${w.pin}") } else note = "Kein Netzwerk gefunden – bitte hier am Fernseher eintragen." } }
+    private var web: WebSetup? = null; private var qr: Bitmap? = null; private var url = ""; protected var note = ""
+    override fun shown() { super.shown(); if (web == null) {
+        val w = WebSetup(backup, { s, res -> Core.ui.post { note = "Zugangsdaten werden geprüft …"; a.draw(); ServerEdit.add(a, s, null) { e -> note = e ?: ""; res(e); if (e == null) { a.closeAll(); a.toast("„${s.name}“ ist eingerichtet") } } } }, { b -> Core.ui.post { if (a.stack.lastOrNull() === this) a.offerRestore(b) } })
+        val ip = w.start(); if (ip != null) { web = w; url = "http://$ip:${w.port}"; qr = code("$url/?pin=${w.pin}") } else note = "Kein Netzwerk gefunden." } }
     override fun hidden() { web?.stop(); web = null }
     private fun code(t: String): Bitmap { val m = QRCodeWriter().encode(t, BarcodeFormat.QR_CODE, 0, 0); return Bitmap.createBitmap(m.width, m.height, Bitmap.Config.ARGB_8888).also { b -> for (y in 0 until m.height) for (x in 0 until m.width) b.setPixel(x, y, if (m.get(x, y)) 0xFF000000.toInt() else -1) }.let { Bitmap.createScaledBitmap(it, it.width * 8, it.height * 8, false) } }
     override fun side(g: G, r: Row) {
@@ -159,6 +164,21 @@ class SetupScreen(a: MainActivity, private val first: Boolean) : RowScreen(a, if
         qr?.let { g.image(it, 874f, 132f, 280f, 280f) }
         if (url.isNotEmpty()) { g.para("QR-Code scannen oder im Browser öffnen (gleiches WLAN):", 788f, 428f, 452f, 60f, 20f, Skin.WHITE); g.text(url, 788f, 488f, 452f, 38f, 27f, Skin.WHITE, G.A.L, true); g.text("PIN: ${web?.pin ?: ""}", 788f, 526f, 452f, 38f, 27f, Skin.accent, G.A.L, true) }
         if (note.isNotEmpty()) g.para(note, 788f, 575f, 452f, 80f, 21f, Skin.KEYYELLOW)
-        g.para("Oder hier mit der Fernbedienung eintragen. Weitere Server kannst du später jederzeit ergänzen und in der Kanalliste umschalten: zweimal nach links.", 56f, 250f, 660f, 200f, 21f, Skin.GREY)
+        g.para(text, 56f, 262f, 660f, 380f, 21f, Skin.GREY)
     }
+    abstract val text: String
+    /** Holt die Sicherung direkt von einem anderen Geraet, auf dem "Sichern und uebertragen" offen ist. */
+    protected fun fetchOther() = a.input("Adresse am anderen Fire TV (z. B. 192.168.2.50)", Core.str("otherip"), uri = true) { ip -> if (ip.isNotBlank()) a.input("PIN am anderen Fire TV", "") { pin ->
+        Core.set("otherip", ip); note = "Sicherung wird geholt …"; a.draw()
+        Core.io.execute { val r = try { WebSetup.fetch(ip, pin) to "" } catch (e: Throwable) { null to Net.msg(e) }; Core.ui.post { note = r.second; if (r.first != null && a.stack.lastOrNull() === this) a.offerRestore(r.first!!); a.draw() } } } }
+}
+
+class SetupScreen(a: MainActivity, private val first: Boolean) : WebScreen(a, if (first) "StreamView by PepeSus" else "Server hinzufügen", false) {
+    override fun build() = listOf(Row("Xtream-Zugang hier eintragen") { a.push(ServerEdit(a, null, "xtream")) }, Row("M3U-Link hier eintragen") { a.push(ServerEdit(a, null, "m3u")) }, Row("Alles von einem anderen Fire TV holen") { fetchOther() }) + (if (first) emptyList() else listOf(Row("Zurück") { a.pop() }))
+    override val text = "Hast du StreamView schon auf einem anderen Fire TV? Dort Menü → „Sichern und übertragen“ öffnen und hier die Adresse und PIN eingeben, die dort stehen.\n\nWeitere Server kannst du später jederzeit ergänzen und in der Kanalliste umschalten: zweimal nach links."
+}
+
+class BackupScreen(a: MainActivity) : WebScreen(a, "Sichern und übertragen", true) {
+    override fun build() = listOf(Row("Alles von einem anderen Fire TV holen") { fetchOther() }, Row("Zurück") { a.pop() })
+    override val text = "Sichern oder einspielen: QR-Code mit dem Handy scannen.\n\nAuf ein anderes Fire TV übertragen: Diese Seite offen lassen, am anderen Gerät „Alles von einem anderen Fire TV holen“ wählen und Adresse und PIN von hier eingeben.\n\nDie Sicherung enthält deine Zugangsdaten. Bitte nicht weitergeben."
 }

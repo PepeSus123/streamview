@@ -14,6 +14,9 @@ IPTV-Player für Fire TV Cube und Fire TV Stick, zum Bedienen wie ein Enigma2-Re
 - **EPG** je Sender und als Multi-EPG
 - **Archiv**, wenn der Anbieter es unterstützt
 - **Filme und Serien** mit Cover, Suche und Weiterschauen
+- **Suche über alles:** Sender, EPG, Filme und Serien
+- **Ausweichquelle:** Hängt ein Sender, läuft er in anderer Qualität oder von einem anderen deiner Server weiter
+- **Sichern und übertragen**, auch direkt von einem Fire TV zum nächsten
 - **Einrichtung am Handy** über QR-Code
 - **Updates** direkt in der App
 
@@ -78,6 +81,22 @@ Links und rechts spulen 10 Sekunden zurück und 30 Sekunden vor, ⏪ ⏩ je eine
 ## Updates
 
 StreamView sucht einmal am Tag beim Start nach neuen Versionen und fragt, bevor etwas installiert wird. Von Hand: **☰ → Nach Updates suchen**. Beim ersten Mal möchte Fire OS wissen, ob StreamView Apps installieren darf.
+
+## Suche
+
+**☰ → Überall suchen** findet einen Begriff in Sendern, EPG, Filmen und Serien. Links und rechts wechseln den Bereich. Gesucht wird auf dem aktiven Server, Ausgeblendetes bleibt außen vor.
+
+## Wenn ein Sender hängt
+
+Kommt etwa 15 Sekunden lang kein Bild oder meldet der Server einen Fehler, sucht StreamView denselben Sender in anderer Qualität oder auf deinen anderen Servern. In den Einstellungen lässt sich das auf „Nachfragen“ oder „Aus“ stellen. Von Hand geht es über **☰ → Andere Quelle für diesen Sender**.
+
+## Sichern und übertragen
+
+**☰ → Sichern und übertragen** zeigt einen QR-Code. Damit lädst du am Handy oder PC eine Sicherung herunter oder spielst sie ein. Enthalten sind Server, Favoriten, Bouquets und Einstellungen.
+
+**Auf ein zweites Fire TV:** Am ersten Gerät diese Seite offen lassen. Am zweiten „Alles von einem anderen Fire TV holen“ wählen und die Adresse und PIN vom ersten Gerät eingeben.
+
+Die Sicherung enthält deine Zugangsdaten. Gib sie nicht weiter.
 
 ## Sender aktuell halten
 

@@ -168,6 +168,22 @@ object Core {
         }
     }
 
+    // --- Sicherung: alles ausser Zeitstempeln der Update-Suche. Enthaelt Zugangsdaten.
+    fun backup(): String { val o = JSONObject(); for ((k, v) in sp.all) if (k != "updcheck" && k != "updskip" && (v is String || v is Boolean)) o.put(k, v)
+        return JSONObject().put("app", "streamview").put("format", 1).put("version", BuildConfig.VERSION_NAME).put("at", nowSec()).put("data", o).toString() }
+    class BackupInfo(val text: String, val at: Long, val servers: List<String>)
+    fun inspect(t: String): BackupInfo { val o = try { JSONObject(t) } catch (e: Exception) { throw NetException("Das ist keine StreamView-Sicherung.") }
+        if (o.optString("app") != "streamview") throw NetException("Das ist keine StreamView-Sicherung.")
+        if (o.optInt("format") > 1) throw NetException("Die Sicherung stammt aus einer neueren Version. Bitte erst StreamView aktualisieren.")
+        val a = try { JSONArray(o.getJSONObject("data").optString("servers", "[]")) } catch (e: Exception) { throw NetException("Die Sicherung ist beschädigt.") }
+        return BackupInfo(t, o.optLong("at"), List(a.length()) { Server.of(a.getJSONObject(it)).name }) }
+    fun restore(b: BackupInfo) {
+        val d = JSONObject(b.text).getJSONObject("data"); val old = servers.toList(); val e = sp.edit().clear()
+        for (k in d.keys()) when (val v = d.get(k)) { is Boolean -> e.putBoolean(k, v); is String -> e.putString(k, v) }
+        e.commit(); data = null; servers.clear()
+        val a = JSONArray(sp.getString("servers", "[]")); for (i in 0 until a.length()) servers.add(Server.of(a.getJSONObject(i)))
+        old.forEach { s -> cacheFile(s).delete(); if (servers.none { it.id == s.id }) loader.execute { try { epg.clear(s) } catch (x: Exception) { } } }
+    }
     private val epgStart = HashSet<String>()
     @Volatile var epgError = ""
     fun refreshEpg(d: ServerData, force: Boolean) {

@@ -29,6 +29,7 @@ object InfoBar {
             g.text(e.title, 273f, 612f, 746f, 42f, 29f, Skin.WHITE); g.progress(273f, 658f, 746f, e.progress(p))
             g.text(Skin.clock(e.start), 273f, 670f, 100f, 32f, 22f, Skin.WHITE); g.text(Skin.clock(p) + "  (" + Skin.dur((p - e.start) * 1000) + ")", 446f, 670f, 400f, 32f, 20f, Skin.accent, G.A.C); g.text(Skin.clock(e.end), 919f, 670f, 100f, 32f, 22f, Skin.WHITE, G.A.R); return }
         if (!a.player.playing && a.player.url.isNotEmpty()) g.text("PAUSE", 700f, 582f, 319f, 30f, 18f, Skin.accent, G.A.R)
+        else if (a.other != null) a.other!!.let { g.text("Quelle: " + it.ch.name + (if (it.server !== s) " (${it.server.name})" else ""), 640f, 582f, 379f, 30f, 16f, Skin.PRIME, G.A.R) }
         else if (c.archiveDays > 0) g.text("Archiv ${c.archiveDays} ${if (c.archiveDays == 1) "Tag" else "Tage"}", 700f, 582f, 319f, 30f, 16f, Skin.GREY, G.A.R)
         val l = Core.epg.near(s, c); val i = l?.indexOfFirst { it.live(now) } ?: -1; val e = l?.getOrNull(i); val nx = l?.firstOrNull { it.start >= (e?.end ?: now) }
         g.progress(273f, 658f, 746f, e?.progress(now) ?: 0f)
@@ -181,6 +182,7 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
             r.add((if (c.archiveDays > 0) "EPG und Archiv" else "EPG des Senders") to { a.push(EpgScreen(a, c)) }) }
         r.add("Multi-EPG" to { a.push(MultiEpg(a, gid.takeIf { !it.startsWith("?") }, c)) })
         r.add("Sender suchen" to { a.input("Sender suchen", "") { q -> if (q.isNotBlank()) { gid = "?$q"; title = "Suche: $q"; items = d.channels.filter { it.name.contains(q, true) }; list.size = items.size; list.sel = 0 } } })
+        r.add("Überall suchen (EPG, Filme, Serien)" to { a.push(SearchScreen(a)) })
         r.add("Hauptmenü" to { a.push(MainMenu(a)) })
         a.push(Choice(a, c?.name ?: "Kanalliste", r.map { it.first }, 0) { r[it].second() })
     }
@@ -211,7 +213,7 @@ class DetailScreen(a: MainActivity) : Screen(a) {
 }
 
 /** EPG eines Senders, Vergangenes laeuft aus dem Archiv. */
-class EpgScreen(a: MainActivity, val c: Channel) : Screen(a) {
+class EpgScreen(a: MainActivity, val c: Channel, private val at: Long = 0) : Screen(a) {
     override val pig = RectF(781f, 83f, 1237f, 339f)
     private val list = ListBox(36f, 77f, 700f, 35f, 16); private var ev: List<Event>? = null; private var busy = true
     init { val s = Core.data!!.server
@@ -221,7 +223,7 @@ class EpgScreen(a: MainActivity, val c: Channel) : Screen(a) {
                 val o = try { Xtream(s).epg(c, true).map { Event(it.start + sh, it.end + sh, it.title, it.desc) } } catch (e: Exception) { emptyList() }
                 Core.ui.post { busy = false; if (o.size > r.size) { val was = ev?.getOrNull(list.sel)?.start; set(o); if (was != null && moved) list.sel = maxOf(0, o.indexOfFirst { it.start >= was }) }; a.draw() } } } }
     private var moved = false
-    private fun set(l: List<Event>) { ev = l; list.size = l.size; now() }
+    private fun set(l: List<Event>) { ev = l; list.size = l.size; now(); if (at > 0) l.indexOfFirst { it.end > at }.let { if (it >= 0) list.sel = it } }
     private fun now() { val l = ev ?: return; val t = nowSec(); val i = l.indexOfFirst { it.end > t }; list.sel = if (i < 0) maxOf(0, l.size - 1) else i }
     private fun day(d: Int) { val l = ev ?: return; val x = l.getOrNull(list.sel) ?: return; val t = x.start + d * 86400; val i = l.indexOfFirst { it.end > t }; list.sel = if (i < 0) l.size - 1 else i }
     private fun arch(e: Event) = c.archiveDays > 0 && e.start < nowSec() && e.start > nowSec() - c.archiveDays * 86400L
