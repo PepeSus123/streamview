@@ -22,8 +22,9 @@ object Updater {
 
     fun fetch(): Release? {
         val o = JSONObject(Net.text(api)); val v = o.optString("tag_name").ifBlank { return null }; val l = o.optJSONArray("assets") ?: return null
-        for (i in 0 until l.length()) { val f = l.getJSONObject(i); if (f.optString("name").endsWith(".apk", true)) return Release(v.trimStart('v', 'V'), f.getString("browser_download_url"), o.optString("body").trim(), f.optLong("size")) }
-        return null
+        val f = (0 until l.length()).map { l.getJSONObject(it) }.filter { it.optString("name").endsWith(".apk", true) }.let { q -> q.firstOrNull { it.optString("name") == "StreamView.apk" } ?: q.firstOrNull() }
+        // url bleibt leer, wenn im Release die Datei fehlt
+        return Release(v.trimStart('v', 'V'), f?.getString("browser_download_url") ?: "", o.optString("body").trim(), f?.optLong("size") ?: 0)
     }
 
     /** quiet = Pruefung beim Start: hoechstens einmal am Tag und nur melden, wenn es etwas Neues gibt. */
@@ -33,8 +34,12 @@ object Updater {
         Core.io.execute {
             var err = ""; val r = try { fetch() } catch (e: Throwable) { err = if (e is NetException && e.message!!.contains("404")) "Auf GitHub gibt es noch keine Version." else Net.msg(e); null }
             Core.ui.post { busy = false; if (a.isFinishing) return@post
-                if (err.isEmpty()) Core.set("updcheck", "${nowSec()}")
-                if (r != null && newer(r.version, BuildConfig.VERSION_NAME)) { if (!quiet || (r.version != Core.str("updskip") && a.stack.isEmpty())) offer(a, r, quiet) }
+                val new = r != null && newer(r.version, BuildConfig.VERSION_NAME); val later = new && quiet && (r!!.url.isEmpty() || (r.version != Core.str("updskip") && a.stack.isNotEmpty()))
+                // Konnte die Meldung gerade nicht gezeigt werden, beim naechsten Mal wieder nachsehen
+                if (err.isEmpty() && !later) Core.set("updcheck", "${nowSec()}")
+                if (later) return@post
+                if (new && r!!.url.isEmpty()) a.toast("Version ${r.version} gibt es, die Datei fehlt aber noch. Bitte später versuchen.", 7000)
+                else if (new) { if (!quiet || r!!.version != Core.str("updskip")) offer(a, r!!, quiet) }
                 else if (!quiet) a.toast(err.ifEmpty { "Du hast die neueste Version (${BuildConfig.VERSION_NAME})" }, 5000) } }
     }
     private fun offer(a: MainActivity, r: Release, quiet: Boolean) = a.push(UpdateScreen(a, r, quiet))

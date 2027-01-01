@@ -1,6 +1,6 @@
 # StreamView by PepeSus
 
-IPTV-Player für Fire TV Cube und Fire TV Stick, zum Bedienen wie ein Enigma2-Receiver. Optisch angelehnt an den Skin KravenHD.
+IPTV-Player für Fire TV Cube, Fire TV Stick und Samsung-Fernseher, zum Bedienen wie ein Enigma2-Receiver. Optisch angelehnt an den Skin KravenHD.
 
 > **StreamView enthält keine Sender, Filme oder Zugangsdaten.** Du brauchst einen eigenen, legalen Zugang (Xtream oder M3U).
 
@@ -10,7 +10,7 @@ IPTV-Player für Fire TV Cube und Fire TV Stick, zum Bedienen wie ein Enigma2-Re
 
 - **Mehrere Server** (Xtream-Zugang oder M3U-Link), umschaltbar in der Kanalliste
 - **Kanalliste** mit Mini-TV, laufender Sendung, Restzeit und Picons
-- **Bouquets** einzeln oder gemeinsam ausblenden und sortieren, eigene **Favoriten**
+- **Bouquets** und einzelne **Sender** verschieben und ausblenden, auch mehrere auf einmal, dazu eigene **Favoriten**
 - **EPG** je Sender und als Multi-EPG
 - **Archiv**, wenn der Anbieter es unterstützt
 - **Filme und Serien** mit Cover, Suche und Weiterschauen
@@ -20,25 +20,25 @@ IPTV-Player für Fire TV Cube und Fire TV Stick, zum Bedienen wie ein Enigma2-Re
 - **Einrichtung am Handy** über QR-Code
 - **Updates** direkt in der App
 
+Die Samsung-Version kann noch nicht alles davon, siehe [Samsung-Fernseher](#samsung-fernseher).
+
 ## Läuft auf
 
 - Fire TV Cube und Fire TV Sticks mit **Fire OS**
+- Samsung-Fernsehern mit Tizen ab Baujahr 2017, getestet auf dem UE55MU7079
 - anderen Android-TV-Geräten ab Android 5.1 (nicht getestet)
 
 **Nicht** auf Sticks mit **Vega OS**, zum Beispiel dem Fire TV Stick 4K Select. Dort lassen sich keine Android-Apps installieren.
 
-## Installieren
+## Installieren auf Fire TV
 
 1. Auf dem Fire TV die kostenlose App **Downloader** aus dem Amazon-Appstore installieren.
 2. Dem Downloader erlauben, Apps zu installieren: **Einstellungen → Mein Fire TV → Entwickleroptionen → Unbekannte Apps installieren → Downloader**.
    Fehlen die Entwickleroptionen? Unter **Mein Fire TV → Info** siebenmal auf den Gerätenamen drücken.
-3. Im Downloader diese Adresse eingeben:
+3. Im Downloader den Code **1758767** eingeben. Er lädt immer die neueste Version.
+4. **Installieren** drücken.
 
-   ```
-   github.com/PepeSus123/streamview/releases/latest
-   ```
-
-4. Die Datei `StreamView-….apk` auswählen, laden und **Installieren** drücken.
+Ohne Code geht es auch über `github.com/PepeSus123/streamview/releases/latest`. Dort die Datei `StreamView.apk` auswählen.
 
 ## Einrichten
 
@@ -70,7 +70,9 @@ Weitere Server: **☰ → Server verwalten**.
 | OK | Umschalten |
 | ⏯ | Favorit hinzufügen oder entfernen |
 | ⏪ ⏩ | Seitenweise blättern |
-| ☰ | Menü: Suche, Multi-EPG und mehr |
+| ☰ | Menü: Sender verschieben und ausblenden, Suche, Multi-EPG |
+
+**Sender ordnen:** ☰ → „Sender verschieben, markieren, ausblenden“. Das geht in jedem Bouquet und in den Favoriten. Die Programmnummern richten sich nach deiner Reihenfolge, neue Sender kommen ans Ende.
 
 Bei den Bouquets markiert **⏯** mehrere (gedrückt halten markiert fortlaufend), **☰** öffnet dann das Menü zum Ausblenden und Verschieben. Unten am Bildschirm steht immer, welche Taste was macht.
 
@@ -80,7 +82,7 @@ Links und rechts spulen 10 Sekunden zurück und 30 Sekunden vor, ⏪ ⏩ je eine
 
 ## Updates
 
-StreamView sucht einmal am Tag beim Start nach neuen Versionen und fragt, bevor etwas installiert wird. Von Hand: **☰ → Nach Updates suchen**. Beim ersten Mal möchte Fire OS wissen, ob StreamView Apps installieren darf.
+StreamView sucht einmal am Tag beim Start oder beim Zurückkehren in die App nach neuen Versionen und fragt, bevor etwas installiert wird. Von Hand: **☰ → Nach Updates suchen**. Beim ersten Mal möchte Fire OS wissen, ob StreamView Apps installieren darf.
 
 ## Suche
 
@@ -100,7 +102,32 @@ Die Sicherung enthält deine Zugangsdaten. Gib sie nicht weiter.
 
 ## Sender aktuell halten
 
-Unter **Einstellungen** legst du getrennt fest, wie oft Sender und EPG geladen werden: von „Bei jedem Start“ bis „Nur von Hand“. Favoriten, Reihenfolge und ausgeblendete Bouquets bleiben dabei erhalten. Neue Bouquets kommen dazu oder bleiben auf Wunsch gleich ausgeblendet.
+Unter **Einstellungen** legst du getrennt fest, wie oft Sender und EPG geladen werden: von „Bei jedem Start“ bis „Nur von Hand“. Favoriten, Reihenfolge und Ausgeblendetes bleiben dabei erhalten. Neue Bouquets kommen dazu oder bleiben auf Wunsch gleich ausgeblendet.
+
+## Samsung-Fernseher
+
+Die Datei heißt `StreamView-Samsung.wgt` und liegt bei den [Releases](https://github.com/PepeSus123/streamview/releases/latest). Per USB-Stick lässt sie sich nicht installieren, du brauchst einmal einen PC im selben Netz.
+
+1. Am PC [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung/releases) installieren.
+2. Am Fernseher **Apps** öffnen und `12345` eingeben. Ohne Zifferntasten erst `123` drücken, dann am Bildschirm tippen.
+3. **Developer Mode** einschalten, die IP-Adresse des PCs eintragen und den Fernseher neu starten.
+4. In Apps2Samsung den Fernseher und dann die `.wgt`-Datei auswählen und installieren. Je nach Modell ist einmal eine Anmeldung mit einem Samsung-Konto nötig.
+
+**Kann:** Xtream-Zugang, mehrere Server, Bouquets, Favoriten, Sender verschieben und ausblenden, Mini-TV, EPG je Sender, Filme und Serien mit Weiterschauen.
+
+**Kann noch nicht:** M3U-Listen, Archiv, Multi-EPG, Ausweichquelle, Suche über alles, Sichern und Übertragen.
+
+| Taste | Funktion |
+|---|---|
+| OK, hoch, runter | Kanalliste |
+| CH | Umschalten |
+| OK lang | Infobar, in Listen das Menü |
+| ⏯ | Pause, in der Liste Favorit |
+| Zurück | Hauptmenü |
+
+**Updates:** Die App meldet neue Versionen. Installiert werden sie wieder mit Apps2Samsung, am besten vom selben PC und mit demselben Samsung-Konto.
+
+**Störbild im Mini-TV?** Hauptmenü → Mini-TV und eine andere Variante wählen. Bei anderen Problemen hilft ein Foto von Hauptmenü → Testprotokoll. Zugangsdaten stehen dort nicht.
 
 ## Häufige Fragen
 
@@ -138,6 +165,8 @@ JDK 17 oder neuer, Gradle 8.14 und Android SDK 35, dann:
 gradle :app:assembleRelease
 ```
 
+Die Samsung-Datei baut `sh samsung/paket.sh`.
+
 Ohne eigene `keystore.properties` wird mit dem Debug-Schlüssel signiert. So gebaute Versionen lassen sich nicht über die offizielle installieren.
 
 ## Lizenz
@@ -146,4 +175,4 @@ StreamView steht unter der [GNU GPL Version 3](LICENSE).
 
 Verwendet werden unter anderem AndroidX Media3 (Apache 2.0), der FFmpeg-Decoder von [Jellyfin](https://github.com/jellyfin/jellyfin-androidx-media) (GPL 3.0), ZXing (Apache 2.0) und die Schrift Open Sans (SIL Open Font License 1.1).
 
-StreamView ist ein privates Projekt und hat keine Verbindung zu Amazon, TiviMate, OpenATV oder den Entwicklern von KravenHD.
+StreamView ist ein privates Projekt und hat keine Verbindung zu Amazon, Samsung, Apps2Samsung, TiviMate, OpenATV oder den Entwicklern von KravenHD.

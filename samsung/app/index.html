@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=1920, user-scalable=no"><title>StreamView</title>
+<style>
+@font-face{font-family:SV;src:url(regular.ttf);font-weight:400}
+@font-face{font-family:SV;src:url(bold.ttf);font-weight:700}
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:transparent;font-family:SV,sans-serif;color:#fff}
+#av{position:absolute;left:0;top:0;width:1920px;height:1080px}
+#cv{position:absolute;left:0;top:0;width:1920px;height:1080px}
+#form{display:none;position:absolute;left:0;top:0;width:1920px;height:1080px;background:#000}
+#form h1{position:absolute;left:63px;top:18px;margin:0;font-size:48px;color:#f5871f;line-height:69px}
+#form .r{position:absolute;left:240px;width:1440px;height:78px}
+#form label{position:absolute;left:0;top:0;width:330px;line-height:78px;font-size:33px;color:#f5871f}
+#form input,#form .b{position:absolute;left:340px;top:0;width:1100px;height:74px;box-sizing:border-box;background:#111;border:2px solid #808080;color:#fff;font:33px SV,sans-serif;padding:0 20px;outline:none}
+#form .b{line-height:70px;text-align:center;width:500px}
+#form .f{border-color:#fff;background:#0050ef}
+#form .e{border-color:#f5871f;background:#000}
+#form p{position:absolute;left:240px;width:1440px;margin:0;font-size:29px;line-height:42px;color:#a0a0a0}
+#ask{display:none;position:absolute;left:390px;top:150px;width:1140px;height:200px;box-sizing:border-box;background:#0a0a0a;border:3px solid #9a9a9a}
+#atitle{position:absolute;left:36px;top:18px;font-size:42px;color:#f5871f}
+#ai{position:absolute;left:36px;top:95px;width:1062px;height:74px;box-sizing:border-box;background:#111;border:2px solid #f5871f;color:#fff;font:33px SV,sans-serif;padding:0 20px;outline:none}
+#msg{color:#fff!important}
+.ld{position:absolute;left:-999px;top:0}
+</style>
+<script src="$WEBAPIS/webapis/webapis.js"></script></head>
+<body>
+<object id="av" type="application/avplayer"></object>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="form"><h1 id="ftitle">Server einrichten</h1>
+<p style="top:110px">Die Daten bekommst du von deinem Anbieter. Ein kompletter Link mit „username=…“ geht auch, einfach bei Adresse eintragen.</p>
+<div class="r" style="top:225px"><label>Name</label><input id="f0" type="text" autocomplete="off"></div>
+<div class="r" style="top:325px"><label>Adresse</label><input id="f1" type="text" autocomplete="off"></div>
+<div class="r" style="top:425px"><label>Benutzername</label><input id="f2" type="text" autocomplete="off"></div>
+<div class="r" style="top:525px"><label>Passwort</label><input id="f3" type="text" autocomplete="off"></div>
+<div class="r" style="top:645px"><div class="b" id="f4">Speichern und verbinden</div></div>
+<p id="msg" style="top:765px"></p>
+<p style="top:985px">Hoch und runter: Feld wählen &nbsp;·&nbsp; OK: Tastatur öffnen &nbsp;·&nbsp; Zurück: Abbrechen</p></div>
+<div id="ask"><b id="atitle"></b><input id="ai" type="text" autocomplete="off"></div>
+<span class="ld">A</span><b class="ld">A</b>
+<script src="app.js"></script></body></html>

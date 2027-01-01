@@ -89,7 +89,7 @@ class MainActivity : Activity() {
         if (channel == null) { if (mode == Mode.LIVE) zap(c, groupId) else channel = c } else channel = c
     }
     fun groupItems(id: String): List<Channel> { val d = Core.data ?: return emptyList()
-        return when (id) { "*fav" -> Core.favs(d); "*all" -> Core.allChannels(d); else -> d.groups.firstOrNull { it.id == id }?.items ?: emptyList() } }
+        return when (id) { "*fav" -> Core.favs(d); "*all" -> Core.allChannels(d); else -> d.groups.firstOrNull { it.id == id }?.let { Core.groupChannels(d, it) } ?: emptyList() } }
     fun groupName(id: String) = when (id) { "*fav" -> "Favoriten"; "*all" -> "Alle Sender"; else -> Core.data?.groups?.firstOrNull { it.id == id }?.name ?: "" }
 
     private val startLive = Runnable {
@@ -330,7 +330,7 @@ class MainActivity : Activity() {
     private var resumePos = 0L
     override fun onStop() { super.onStop(); if (mode == Mode.VOD) { saveVod(true); resumePos = player.position }; if (mode == Mode.ARCHIVE) resumePos = archPos; stage.removeCallbacks(startLive); player.release(); stack.forEach { it.hidden() }; stopped = true }
     private var stopped = false
-    override fun onStart() { super.onStart(); if (!stopped) return; stopped = false; stack.lastOrNull()?.shown()
+    override fun onStart() { super.onStart(); if (!stopped) return; stopped = false; stack.lastOrNull()?.shown(); stage.postDelayed({ if (!isFinishing && !stopped) Updater.check(this, true) }, 8000)
         when (mode) { Mode.LIVE -> if (channel != null) startLive.run(); Mode.VOD -> vod?.let { player.play(it.url, false, Core.data?.server?.ua ?: "", resumePos) }; Mode.ARCHIVE -> if (archEvent != null) playArchive(channel!!, archEvent!!, resumePos) } }
     override fun onDestroy() { stage.removeCallbacks(tick); Core.onRedraw = {}; Core.onData = {}; MovieScreen.last = null; player.release(); super.onDestroy() }
 }

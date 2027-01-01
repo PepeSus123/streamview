@@ -60,6 +60,24 @@ object Core {
         val all = orderedGroups(d).map { it.id }; val m = all.filter { it in ids }; val rest = all.filter { it !in ids }.toMutableList()
         val i = if (before == null) rest.size else rest.indexOf(before).let { if (it < 0) 0 else it }; rest.addAll(i, m); saveList("order", d.server, rest) }
 
+    // --- Einzelne Sender: eigene Reihenfolge je Bouquet ("cord": Bouquet, dann Sender, getrennt durch \u0001) und ausgeblendete ("chide")
+    private fun sorts(s: Server): LinkedHashMap<String, List<String>> { val m = LinkedHashMap<String, List<String>>(); list("cord", s).forEach { val p = it.split('\u0001'); m[p[0]] = p.drop(1) }; return m }
+    private fun saveSorts(s: Server, m: Map<String, List<String>>) = saveList("cord", s, m.map { (k, v) -> (listOf(k) + v).joinToString("\u0001") })
+    fun sorted(s: Server, gid: String) = sorts(s).containsKey(gid)
+    fun resetSort(s: Server, gid: String) = saveSorts(s, sorts(s) - gid)
+    /** Alle Sender eines Bouquets in eigener Reihenfolge, auch ausgeblendete; neue vom Server kommen ans Ende. */
+    fun orderedChannels(d: ServerData, g: Group): List<Channel> { val l = sorts(d.server)[g.id] ?: return g.items; val o = HashMap<String, Int>(); l.forEachIndexed { i, k -> o[k] = i }; return g.items.sortedBy { o[it.key] ?: Int.MAX_VALUE } }
+    fun groupChannels(d: ServerData, g: Group): List<Channel> { val h = list("chide", d.server).toHashSet(); val l = orderedChannels(d, g); return if (h.isEmpty()) l else l.filter { it.key !in h } }
+    private fun keys(d: ServerData, gid: String): List<String> = if (gid == "*fav") list("fav", d.server) else d.groups.firstOrNull { it.id == gid }?.let { g -> orderedChannels(d, g).map { it.key } } ?: emptyList()
+    private fun saveKeys(d: ServerData, gid: String, l: List<String>) { if (gid == "*fav") saveList("fav", d.server, l) else saveSorts(d.server, sorts(d.server).also { it[gid] = l }) }
+    /** Setzt einen Sender um n sichtbare Plaetze weiter, in den Favoriten oder in einem Bouquet. */
+    fun moveChannel(d: ServerData, gid: String, key: String, n: Int) { val v = (if (gid == "*fav") favs(d) else groupChannels(d, d.groups.first { it.id == gid })).map { it.key }
+        val i = v.indexOf(key); if (i < 0) return; val to = (i + n).coerceIn(0, v.size - 1); if (to == i) return
+        val all = keys(d, gid).toMutableList(); all.remove(key); all.add(all.indexOf(v[to]) + (if (to > i) 1 else 0), key); saveKeys(d, gid, all) }
+    /** Mehrere Sender gemeinsam versetzen: vor einen anderen, oder mit null ganz nach unten. */
+    fun moveChannels(d: ServerData, gid: String, ids: Set<String>, before: String?) { val all = keys(d, gid); val rest = all.filter { it !in ids }.toMutableList()
+        val i = if (before == null) rest.size else maxOf(0, rest.indexOf(before)); rest.addAll(i, all.filter { it in ids }); saveKeys(d, gid, rest) }
+
     // --- Wie oft wird nachgeladen
     val every = linkedMapOf("Bei jedem Start" to 0L, "Alle 6 Stunden" to 6L, "Alle 12 Stunden" to 12L, "Einmal am Tag" to 24L, "Alle 3 Tage" to 72L, "Einmal pro Woche" to 168L, "Nur von Hand" to -1L)
     private fun due(key: String, last: Long, start: Boolean): Boolean { val h = every[str(key, "Alle 12 Stunden")] ?: 12L
@@ -79,20 +97,21 @@ object Core {
         if (known.isNotEmpty()) {
             val gone = known.filter { it.key !in ids }; val map = HashMap<String, String>()
             for (g in fresh) gone.entries.firstOrNull { it.value == g.name && it.key !in map }?.let { map[it.key] = g.id }
-            if (map.isNotEmpty()) { for (k in listOf("hide", "order")) saveList(k, s, list(k, s).map { map[it] ?: it }.distinct()); fresh = fresh.filter { it.id !in map.values } }
+            if (map.isNotEmpty()) { for (k in listOf("hide", "order")) saveList(k, s, list(k, s).map { map[it] ?: it }.distinct()); val so = sorts(s); if (so.isNotEmpty()) saveSorts(s, so.mapKeys { map[it.key] ?: it.key }); fresh = fresh.filter { it.id !in map.values } }
             if (fresh.isNotEmpty() && str("newgrp", "Anzeigen") == "Ausblenden") saveList("hide", s, (list("hide", s) + fresh.map { it.id }).distinct())
         } else fresh = emptyList()
         saveList("known", s, n.groups.map { it.id + "\u0001" + it.name })
-        if (old != null) { val f = list("fav", s); val lost = f.filter { it !in n.byKey && it in old.byKey }
+        if (old != null) { val f = list("fav", s); val ch = list("chide", s); val so = sorts(s); val lost = (f + ch + so.values.flatten()).distinct().filter { it !in n.byKey && it in old.byKey }
             if (lost.isNotEmpty()) { val by = HashMap<String, Channel>(); n.channels.forEach { if (it.name !in by) by[it.name] = it }
-                val m = lost.mapNotNull { k -> by[old.byKey[k]!!.name]?.let { k to it.key } }.toMap(); if (m.isNotEmpty()) saveList("fav", s, f.map { m[it] ?: it }.distinct()) } }
+                val m = lost.mapNotNull { k -> by[old.byKey[k]!!.name]?.let { k to it.key } }.toMap(); if (m.isNotEmpty()) { fun t(l: List<String>) = l.map { m[it] ?: it }.distinct()
+                    saveList("fav", s, t(f)); if (ch.isNotEmpty()) saveList("chide", s, t(ch)); if (so.isNotEmpty()) saveSorts(s, so.mapValues { t(it.value) }) } } }
         return fresh.size
     }
     /** Neue Ausblendliste speichern; kommen Bouquets zurueck, fehlt deren EPG und wird geholt. */
     fun setHidden(d: ServerData, h: Collection<String>) { val old = list("hide", d.server); if (old.toSet() == h.toSet()) return
         saveList("hide", d.server, h); if (old.any { it !in h }) refreshEpgAsync(d) }
-    /** "Alle Sender" ohne die ausgeblendeten Bouquets. */
-    fun allChannels(d: ServerData): List<Channel> { val h = list("hide", d.server).toHashSet(); return if (h.isEmpty()) d.channels else d.channels.filter { it.group !in h } }
+    /** "Alle Sender" ohne ausgeblendete Bouquets und Sender. */
+    fun allChannels(d: ServerData): List<Channel> { val h = list("hide", d.server).toHashSet(); val c = list("chide", d.server).toHashSet(); return if (h.isEmpty() && c.isEmpty()) d.channels else d.channels.filter { it.group !in h && it.key !in c } }
 
     // --- Fortsetzen
     fun resume(key: String): LongArray? = sp.getString("res.$key", null)?.split(",")?.let { longArrayOf(it[0].toLong(), it[1].toLong()) }

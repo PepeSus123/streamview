@@ -58,25 +58,29 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
     private var f = F.CH; private var gid = a.groupId; private var items = a.playlist; private var title = ""
     private val list = ListBox(36f, 77f, 758f, 35f, 16); private val col = ListBox(36f, 77f, 262f, 35f, 16)
     private var groups: List<Pair<String, String>> = emptyList(); private var counts: List<Int> = emptyList(); private var favs = HashSet<String>(); private var moving = false; private var gmove = false; private val marks = LinkedHashSet<String>()
-    override val repeatPlay get() = f == F.GROUP
+    /** Sender markieren: null = aus */
+    private var cm: LinkedHashSet<String>? = null
+    override val repeatPlay get() = f == F.GROUP || cm != null
     init { load(gid) }
     override fun shown() { Core.data?.let { favs = Core.list("fav", it.server).toHashSet() }
         if (f == F.GROUP) { val p = col.sel; openGroups(); if (groups.none { it.first == gid }) { col.sel = p; col.clamp(); load(groups[col.sel].first) } }
-        if (!gid.startsWith("?")) { val k = items.getOrNull(list.sel)?.key; val s = list.sel; load(gid); list.sel = items.indexOfFirst { it.key == k }.let { if (it < 0) s else it }; list.clamp() } }
-    private fun load(id: String) { gid = id; items = a.groupItems(id); title = a.groupName(id); list.size = items.size; list.sel = maxOf(0, items.indexOfFirst { it.key == a.channel?.key }); moving = false; dwell() }
+        if (!gid.startsWith("?")) { val k = items.getOrNull(list.sel)?.key; val s = list.sel; val m = cm; load(gid); cm = m; list.sel = items.indexOfFirst { it.key == k }.let { if (it < 0) s else it }; list.clamp() } }
+    private fun load(id: String) { gid = id; items = a.groupItems(id); title = a.groupName(id); list.size = items.size; list.sel = maxOf(0, items.indexOfFirst { it.key == a.channel?.key }); moving = false; cm = null; dwell() }
+    /** Nach dem Verschieben oder Ausblenden: gleiche Liste neu lesen und den Sender wieder anfahren. */
+    private fun again(key: String?, pos: Int = list.sel) { items = a.groupItems(gid); list.size = items.size; list.sel = items.indexOfFirst { it.key == key }.let { if (it < 0) pos else it }; list.clamp(); a.playlist = if (a.groupId == gid) items else a.groupItems(a.groupId); dwell() }
     fun move(d: Int, rep: Boolean = false) { list.move(d, rep); dwell() }
     private val fb = Runnable { val s = Core.data?.server; val c = items.getOrNull(list.sel); if (s != null && c != null) Core.epg.fallback(s, c) }
     private fun dwell() { a.stage.removeCallbacks(fb); a.stage.postDelayed(fb, 700) }
     override fun hidden() { a.stage.removeCallbacks(fb) }
 
     private fun openGroups() { val d = Core.data ?: return; f = F.GROUP; val v = Core.visibleGroups(d)
-        groups = listOf("*fav" to "Favoriten", "*all" to "Alle Sender") + v.map { it.id to it.name }; counts = listOf(favs.size, Core.allChannels(d).size) + v.map { it.items.size }
+        groups = listOf("*fav" to "Favoriten", "*all" to "Alle Sender") + v.map { it.id to it.name }; counts = listOf(favs.size, Core.allChannels(d).size) + Core.list("chide", d.server).toHashSet().let { h -> v.map { q -> if (h.isEmpty()) q.items.size else q.items.count { it.key !in h } } }
         col.size = groups.size; col.sel = maxOf(0, groups.indexOfFirst { it.first == gid }) }
     private fun openServers() { f = F.SERVER; col.size = Core.servers.size; col.sel = maxOf(0, Core.servers.indexOf(Core.active)) }
 
     override fun draw(g: G) {
         val d = Core.data; val s = d?.server; val now = nowSec()
-        g.window(if (f == F.SERVER) "Server" else if (moving) "Verschieben: $title" else if (gmove) "Bouquet verschieben: $title" else title.ifEmpty { "Kanalliste" }, pig)
+        g.window(if (f == F.SERVER) "Server" else if (cm != null) "Sender markieren: $title" else if (moving) "Verschieben: $title" else if (gmove) "Bouquet verschieben: $title" else title.ifEmpty { "Kanalliste" }, pig)
         if (Core.servers.size > 1 && s != null) g.text(s.name, 860f, 22f, 260f, 26f, 18f, Skin.GREY, G.A.R)
         val open = f != F.CH; list.x = lx + if (open) 282 else 0; list.w = if (open) 476f else 758f; col.x = lx
         if (open) { col.draw(g) { i, y, sel ->
@@ -88,7 +92,7 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
         list.draw(g) { i, y, sel0 -> val c = items[i]; val sel = sel0 && !open; val e = if (s != null) Core.epg.now(s, c) else null
             if (sel0 && open) { g.rect(list.x, y, list.w, 35f, 0xFF000000.toInt()); g.frame(list.x, y, list.w, 35f, 1f, 0xFF606060.toInt()) }
             var x = list.x + 4; val on = c.key == cur && !sel
-            g.text("${i + 1}", x, y, nw, 35f, 22f, if (on) Skin.PRIME else Skin.WHITE, G.A.R); x += nw + 9
+            val mk = cm?.contains(c.key) == true; if (mk && !sel) g.rect(list.x, y, list.w, 35f, 0xFF5A3C00.toInt()); if (mk) g.check(x + nw - 20, y + 8, true) else g.text("${i + 1}", x, y, nw, 35f, 22f, if (on) Skin.PRIME else Skin.WHITE, G.A.R); x += nw + 9
             if (pic) { Core.image(c.logo, 110)?.let { g.image(it, x, y + 3, 52f, 29f) }; x += 61 }
             var end = list.x + list.w - 8
             // Restzeit und Balken rechts, untereinander ausgerichtet
@@ -101,8 +105,9 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
             if (e != null && end - x - name > (if (open) 125 else 60)) g.text(e.title, x + name + 14, y, end - x - name - 14, 35f, 21f, if (sel) Skin.WHITE else Skin.accent) }
         if (f == F.SERVER) Core.servers.getOrNull(col.sel)?.let { q -> g.text(q.name, ix, 64f, 402f, 40f, 27f, Skin.accent); g.para(ServerScreen.about(q), ix, 376f, 402f, 220f, 20f, Skin.WHITE) }
         else items.getOrNull(list.sel)?.let { c -> if (s != null) info(g, s, c, now) }
-        when { moving -> g.hints("Hoch/Runter" to "Sender verschieben", "OK" to "Fertig")
-            f == F.CH -> g.hints("<" to "Bouquets", ">" to "EPG", "OK" to "Umschalten", "P" to if (items.getOrNull(list.sel)?.key in favs) "Favorit entfernen" else "Favorit", "M" to "Menü", "R" to " ", "F" to "Seite")
+        when { moving -> g.hints("Hoch/Runter" to "Sender verschieben", "R" to " ", "F" to "Seitenweise", "OK" to "Fertig")
+            cm != null -> g.hints("OK" to "Markieren", "P" to "halten: mehrere", "M" to if (cm!!.isEmpty()) "" else "${cm!!.size} markiert: verschieben, ausblenden", "R" to " ", "F" to "Seite", "Zurück" to "Beenden")
+            f == F.CH -> g.hints("<" to "Bouquets", ">" to "EPG", "OK" to "Umschalten", "P" to if (items.getOrNull(list.sel)?.key in favs) "Favorit entfernen" else "Favorit", "M" to "Menü, verschieben", "R" to " ", "F" to "Seite")
             gmove -> g.hints("Hoch/Runter" to "Verschieben", "R" to " ", "F" to "Seitenweise", "OK" to "Fertig")
             f == F.GROUP && marks.isNotEmpty() -> g.hints("P" to "Markieren (halten: mehrere)", "M" to "${marks.size} markiert: ausblenden, verschieben", "Zurück" to "Aufheben")
             f == F.GROUP -> g.hints("<" to "Server", ">" to "Senderliste", "OK" to "Öffnen", "P" to "Markieren", "M" to "Verschieben, ausblenden")
@@ -121,8 +126,11 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
     }
     override fun key(k: K, rep: Boolean): Boolean {
         val d = Core.data
-        if (moving) { val s = d!!.server; when (k) { K.UP, K.DOWN -> { val n = list.sel + if (k == K.UP) -1 else 1; if (n in items.indices) { val m = Core.list("fav", s); val x = m.indexOf(items[list.sel].key); val y = m.indexOf(items[n].key); val t = m[x]; m[x] = m[y]; m[y] = t; Core.saveList("fav", s, m); items = a.groupItems("*fav"); list.sel = n } }
-            K.OK, K.BACK -> { moving = false; if (a.groupId == "*fav") a.playlist = items }; else -> {} }; return true }
+        if (moving) { when (k) { K.UP, K.DOWN, K.REW, K.FF, K.CHUP, K.CHDN -> items.getOrNull(list.sel)?.let { Core.moveChannel(d!!, gid, it.key, when (k) { K.UP -> -1; K.DOWN -> 1; K.REW, K.CHUP -> -16; else -> 16 }); again(it.key) }
+            K.OK, K.BACK, K.MENU -> moving = false; else -> {} }; return true }
+        cm?.let { m -> when (k) { K.UP -> move(-1, rep); K.DOWN -> move(1, rep); K.REW, K.CHUP -> { list.page(-1); dwell() }; K.FF, K.CHDN -> { list.page(1); dwell() }
+            K.OK, K.PLAY -> items.getOrNull(list.sel)?.let { if (rep) m.add(it.key) else if (!m.remove(it.key)) m.add(it.key); if (list.sel < list.size - 1) move(1, true) }
+            K.MENU, K.OKLONG -> if (m.isEmpty()) a.toast("Erst mit OK Sender markieren") else markMenu(m.toSet()); K.BACK -> cm = null; else -> {} }; return true }
         if (gmove) { val id = groups[col.sel].first
             when (k) { K.UP, K.DOWN, K.REW, K.FF, K.CHUP, K.CHDN -> { Core.moveGroup(d!!, id, when (k) { K.UP -> -1; K.DOWN -> 1; K.REW, K.CHUP -> -16; else -> 16 }); val g0 = gid; openGroups(); col.sel = groups.indexOfFirst { it.first == g0 } }
                 K.OK, K.BACK, K.MENU -> gmove = false; else -> {} }; return true }
@@ -175,13 +183,36 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
         r.add("Ausgeblendete wieder zeigen (Liste mit Haken)" to { a.push(CheckScreen(a, "Bouquets auswählen", Core.orderedGroups(d).map { Triple(it.id, it.name, "${it.items.size}") }, h) { n -> Core.setHidden(d, n); if (a.groupId == "*all") a.playlist = a.groupItems("*all") }) })
         if (Core.list("order", s).isNotEmpty()) r.add("Reihenfolge vom Server wiederherstellen" to { Core.saveList("order", s, emptyList()); fresh(0) })
         a.push(Choice(a, q.second, r.map { it.first }, 0) { r[it].second() }) }
+    private fun own() = gid == "*fav" || (!gid.startsWith("*") && !gid.startsWith("?"))
+    private fun hide(d: ServerData, l: Collection<String>) = Core.saveList("chide", d.server, (Core.list("chide", d.server) + l).distinct())
+    private fun sortMenu(c: Channel) { val d = Core.data ?: return; val s = d.server; val r = ArrayList<Pair<String, () -> Unit>>(); val n = items.size
+        if (own()) { r.add("Verschieben" to { moving = true }); r.add("Ganz nach oben" to { Core.moveChannel(d, gid, c.key, -n); again(c.key) }); r.add("Ganz nach unten" to { Core.moveChannel(d, gid, c.key, n); again(c.key) }) }
+        if (!gid.startsWith("?")) r.add("Mehrere markieren" to { cm = LinkedHashSet() })
+        if (gid != "*fav") r.add("Ausblenden" to { val p = list.sel; hide(d, listOf(c.key)); if (gid.startsWith("?")) { items = items.filter { it.key != c.key }; list.size = items.size; list.clamp() } else again(null, p); a.toast("„${c.name}“ ausgeblendet") })
+        val g = d.groups.firstOrNull { it.id == gid }; val h = Core.list("chide", s)
+        if (g != null) r.add("Sender auswählen (Liste mit Haken)" to { pick(d, Core.orderedChannels(d, g)) }) else if (h.any { it in d.byKey }) r.add("Ausgeblendete Sender wieder zeigen" to { pick(d, h.mapNotNull { d.byKey[it] }) })
+        if (g != null && Core.sorted(s, gid)) r.add("Reihenfolge vom Server wiederherstellen" to { Core.resetSort(s, gid); again(c.key) })
+        if (!own()) r.add("Zum Verschieben bitte ein Bouquet öffnen" to { openGroups() })
+        a.push(Choice(a, c.name, r.map { it.first }, 0) { r[it].second() }) }
+    private fun pick(d: ServerData, l: List<Channel>) { val k = l.map { it.key }.toHashSet(); val h = Core.list("chide", d.server)
+        a.push(CheckScreen(a, "Sender auswählen", l.map { Triple(it.key, it.name, "") }, h.filter { it in k }) { n -> Core.saveList("chide", d.server, h.filter { it !in k } + n); a.playlist = a.groupItems(a.groupId) }) }
+    private fun markMenu(m: Set<String>) { val d = Core.data ?: return; val r = ArrayList<Pair<String, () -> Unit>>(); val c = items.getOrNull(list.sel); val n = m.size
+        fun done(t: String, key: String?) { cm = null; again(key); a.toast(t) }
+        if (own()) { if (c != null && c.key !in m) r.add("Vor „${c.name}“ verschieben" to { Core.moveChannels(d, gid, m, c.key); done("$n verschoben", m.first()) })
+            r.add("Ganz nach oben" to { Core.moveChannels(d, gid, m, items.firstOrNull { it.key !in m }?.key); done("$n verschoben", items.first { it.key in m }.key) })
+            r.add("Ganz nach unten" to { Core.moveChannels(d, gid, m, null); done("$n verschoben", items.first { it.key in m }.key) }) }
+        if (gid != "*fav") r.add("Markierte ausblenden" to { val nx = items.drop(list.sel).firstOrNull { it.key !in m }?.key; hide(d, m); done("$n ausgeblendet", nx) })
+        val f = Core.list("fav", d.server); if (gid != "*fav") r.add("Zu den Favoriten hinzufügen" to { Core.saveList("fav", d.server, (f + m).distinct()); favs = Core.list("fav", d.server).toHashSet(); done("$n zu den Favoriten hinzugefügt", c?.key) })
+        else r.add("Aus den Favoriten entfernen" to { Core.saveList("fav", d.server, f.filter { it !in m }); favs = Core.list("fav", d.server).toHashSet(); done("$n aus den Favoriten entfernt", null) })
+        r.add("Markierung aufheben" to { cm = null })
+        a.push(Choice(a, if (n == 1) "1 Sender markiert" else "$n Sender markiert", r.map { it.first }, 0) { r[it].second() }) }
     private fun menu() {
         val d = Core.data ?: return; val c = items.getOrNull(list.sel); val r = ArrayList<Pair<String, () -> Unit>>()
         if (c != null) { r.add((if (c.key in favs) "Aus Favoriten entfernen" else "Zu Favoriten hinzufügen") to { fav(c) })
-            if (gid == "*fav") r.add("In Favoriten verschieben" to { moving = true })
+            r.add("Sender verschieben, markieren, ausblenden" to { sortMenu(c) })
             r.add((if (c.archiveDays > 0) "EPG und Archiv" else "EPG des Senders") to { a.push(EpgScreen(a, c)) }) }
         r.add("Multi-EPG" to { a.push(MultiEpg(a, gid.takeIf { !it.startsWith("?") }, c)) })
-        r.add("Sender suchen" to { a.input("Sender suchen", "") { q -> if (q.isNotBlank()) { gid = "?$q"; title = "Suche: $q"; items = d.channels.filter { it.name.contains(q, true) }; list.size = items.size; list.sel = 0 } } })
+        r.add("Sender suchen" to { a.input("Sender suchen", "") { q -> if (q.isNotBlank()) { gid = "?$q"; title = "Suche: $q"; val ho = Core.list("chide", d.server).toHashSet(); items = d.channels.filter { it.name.contains(q, true) && it.key !in ho }; list.size = items.size; list.sel = 0 } } })
         r.add("Überall suchen (EPG, Filme, Serien)" to { a.push(SearchScreen(a)) })
         r.add("Hauptmenü" to { a.push(MainMenu(a)) })
         a.push(Choice(a, c?.name ?: "Kanalliste", r.map { it.first }, 0) { r[it].second() })
