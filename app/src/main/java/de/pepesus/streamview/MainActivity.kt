@@ -89,8 +89,8 @@ class MainActivity : Activity() {
         if (channel == null) { if (mode == Mode.LIVE) zap(c, groupId) else channel = c } else channel = c
     }
     fun groupItems(id: String): List<Channel> { val d = Core.data ?: return emptyList()
-        return when (id) { "*fav" -> Core.favs(d); "*all" -> Core.allChannels(d); else -> d.groups.firstOrNull { it.id == id }?.let { Core.groupChannels(d, it) } ?: emptyList() } }
-    fun groupName(id: String) = when (id) { "*fav" -> "Favoriten"; "*all" -> "Alle Sender"; else -> Core.data?.groups?.firstOrNull { it.id == id }?.name ?: "" }
+        return when (id) { "*fav" -> Core.favs(d); "*all" -> Core.allChannels(d); else -> Core.group(d, id)?.let { Core.groupChannels(d, it) } ?: emptyList() } }
+    fun groupName(id: String) = when (id) { "*fav" -> "Favoriten"; "*all" -> "Alle Sender"; else -> Core.data?.let { Core.group(it, id)?.name } ?: "" }
 
     private val startLive = Runnable {
         val c = channel ?: return@Runnable; val s = Core.data?.server ?: return@Runnable

@@ -49,7 +49,7 @@ object Core {
     fun saveList(k: String, s: Server, l: Collection<String>) = sp.edit().putString("$k.${s.id}", JSONArray(l).toString()).apply()
     fun favs(d: ServerData) = list("fav", d.server).mapNotNull { d.byKey[it] }
     /** Alle Bouquets in eigener Reihenfolge; neue vom Server kommen ans Ende. */
-    fun orderedGroups(d: ServerData): List<Group> { val o = HashMap<String, Int>(); list("order", d.server).forEachIndexed { i, k -> o[k] = i }; return if (o.isEmpty()) d.groups else d.groups.sortedBy { o[it.id] ?: Int.MAX_VALUE } }
+    fun orderedGroups(d: ServerData): List<Group> { val o = HashMap<String, Int>(); list("order", d.server).forEachIndexed { i, k -> o[k] = i }; val g = groups(d); return if (o.isEmpty()) g else g.sortedBy { o[it.id] ?: Int.MAX_VALUE } }
     fun visibleGroups(d: ServerData): List<Group> { val h = list("hide", d.server).toHashSet(); return orderedGroups(d).filter { it.id !in h } }
     /** Setzt ein Bouquet um n sichtbare Plaetze weiter; ausgeblendete behalten ihre Nachbarn. */
     fun moveGroup(d: ServerData, id: String, n: Int) {
@@ -61,22 +61,63 @@ object Core {
         val i = if (before == null) rest.size else rest.indexOf(before).let { if (it < 0) 0 else it }; rest.addAll(i, m); saveList("order", d.server, rest) }
 
     // --- Einzelne Sender: eigene Reihenfolge je Bouquet ("cord": Bouquet, dann Sender, getrennt durch \u0001) und ausgeblendete ("chide")
-    private fun sorts(s: Server): LinkedHashMap<String, List<String>> { val m = LinkedHashMap<String, List<String>>(); list("cord", s).forEach { val p = it.split('\u0001'); m[p[0]] = p.drop(1) }; return m }
-    private fun saveSorts(s: Server, m: Map<String, List<String>>) = saveList("cord", s, m.map { (k, v) -> (listOf(k) + v).joinToString("\u0001") })
+    private fun sorts(s: Server, n: String = "cord"): LinkedHashMap<String, List<String>> { val m = LinkedHashMap<String, List<String>>(); list(n, s).forEach { val p = it.split('\u0001'); m[p[0]] = p.drop(1) }; return m }
+    private fun saveSorts(s: Server, m: Map<String, List<String>>, n: String = "cord") = saveList(n, s, m.map { (k, v) -> (listOf(k) + v).joinToString("\u0001") })
     fun sorted(s: Server, gid: String) = sorts(s).containsKey(gid)
     fun resetSort(s: Server, gid: String) = saveSorts(s, sorts(s) - gid)
     /** Alle Sender eines Bouquets in eigener Reihenfolge, auch ausgeblendete; neue vom Server kommen ans Ende. */
     fun orderedChannels(d: ServerData, g: Group): List<Channel> { val l = sorts(d.server)[g.id] ?: return g.items; val o = HashMap<String, Int>(); l.forEachIndexed { i, k -> o[k] = i }; return g.items.sortedBy { o[it.key] ?: Int.MAX_VALUE } }
     fun groupChannels(d: ServerData, g: Group): List<Channel> { val h = list("chide", d.server).toHashSet(); val l = orderedChannels(d, g); return if (h.isEmpty()) l else l.filter { it.key !in h } }
-    private fun keys(d: ServerData, gid: String): List<String> = if (gid == "*fav") list("fav", d.server) else d.groups.firstOrNull { it.id == gid }?.let { g -> orderedChannels(d, g).map { it.key } } ?: emptyList()
+    private fun keys(d: ServerData, gid: String): List<String> = if (gid == "*fav") list("fav", d.server) else group(d, gid)?.let { g -> orderedChannels(d, g).map { it.key } } ?: emptyList()
     private fun saveKeys(d: ServerData, gid: String, l: List<String>) { if (gid == "*fav") saveList("fav", d.server, l) else saveSorts(d.server, sorts(d.server).also { it[gid] = l }) }
     /** Setzt einen Sender um n sichtbare Plaetze weiter, in den Favoriten oder in einem Bouquet. */
-    fun moveChannel(d: ServerData, gid: String, key: String, n: Int) { val v = (if (gid == "*fav") favs(d) else groupChannels(d, d.groups.first { it.id == gid })).map { it.key }
+    fun moveChannel(d: ServerData, gid: String, key: String, n: Int) { val v = (if (gid == "*fav") favs(d) else groupChannels(d, group(d, gid) ?: return)).map { it.key }
         val i = v.indexOf(key); if (i < 0) return; val to = (i + n).coerceIn(0, v.size - 1); if (to == i) return
         val all = keys(d, gid).toMutableList(); all.remove(key); all.add(all.indexOf(v[to]) + (if (to > i) 1 else 0), key); saveKeys(d, gid, all) }
     /** Mehrere Sender gemeinsam versetzen: vor einen anderen, oder mit null ganz nach unten. */
     fun moveChannels(d: ServerData, gid: String, ids: Set<String>, before: String?) { val all = keys(d, gid); val rest = all.filter { it !in ids }.toMutableList()
         val i = if (before == null) rest.size else maxOf(0, rest.indexOf(before)); rest.addAll(i, all.filter { it in ids }); saveKeys(d, gid, rest) }
+
+    // --- Eigene Bouquets ("own": Kennung und Name) und Sender in anderen Bouquets: "cin" = zusaetzlich drin, "cout" = aus dem Bouquet vom Server herausgenommen
+    private class Custom(val d: ServerData, val sig: String, val groups: List<Group>, val moved: Set<String>, val cin: Map<String, List<String>>)
+    @Volatile private var cust: Custom? = null
+    private fun custom(d: ServerData): Custom { val id = d.server.id; val sig = str("own.$id") + "|" + str("cin.$id") + "|" + str("cout.$id"); cust?.let { if (it.d === d && it.sig == sig) return it }
+        val own = ownGroups(d.server); val cin = sorts(d.server, "cin"); val all = own + d.groups; val there = HashSet<String>(); all.forEach { g -> cin[g.id]?.let { there.addAll(it) } }
+        // Ein herausgenommener Sender muss woanders stehen, sonst ist er wieder in seinem urspruenglichen Bouquet
+        val moved = list("cout", d.server).filter { it in there }.toHashSet()
+        val gs = all.map { g -> val add = cin[g.id]?.mapNotNull { d.byKey[it] }?.filter { it.group != g.id } ?: emptyList(); if (add.isEmpty() && g.items.none { it.key in moved }) g else Group(g.id, g.name, g.items.filter { it.key !in moved } + add) }
+        return Custom(d, sig, gs, moved, cin).also { cust = it } }
+    private fun ownGroups(s: Server) = list("own", s).map { Group(it.substringBefore('\u0001'), it.substringAfter('\u0001'), emptyList()) }
+    /** Alle Bouquets mit ihrem tatsaechlichen Inhalt, eigene zuerst. */
+    fun groups(d: ServerData): List<Group> = custom(d).groups
+    fun group(d: ServerData, id: String) = groups(d).firstOrNull { it.id == id }
+    fun isOwn(id: String) = id.startsWith("~")
+    fun moved(d: ServerData): Set<String> = custom(d).moved
+    fun added(d: ServerData, gid: String): Set<String> = custom(d).cin[gid]?.toHashSet() ?: emptySet()
+    /** Bouquet, in dem ein Sender jetzt steht. */
+    fun home(d: ServerData, c: Channel): String { val u = custom(d); return if (c.key !in u.moved) c.group else u.groups.firstOrNull { c.key in (u.cin[it.id] ?: emptyList()) }?.id ?: c.group }
+    /** Steht ein Sender in mindestens einem nicht ausgeblendeten Bouquet? */
+    private fun seen(d: ServerData): (Channel) -> Boolean { val h = list("hide", d.server).toHashSet(); val u = custom(d); val x = HashSet<String>(); u.groups.forEach { if (it.id !in h) u.cin[it.id]?.let { l -> x.addAll(l) } }
+        return { (it.group !in h && it.key !in u.moved) || it.key in x } }
+    private fun savePlaces(d: ServerData, cin: Map<String, Collection<String>>, out: Collection<String>) { val m = cin.filter { it.value.isNotEmpty() }.mapValues { it.value.toList() }; val there = HashSet<String>(); m.values.forEach { there.addAll(it) }
+        saveSorts(d.server, m, "cin"); saveList("cout", d.server, out.filter { it in there }) }
+    /** Sender in ein anderes Bouquet verschieben oder kopieren. from darf auch "*all", "*fav" oder eine Suche sein. */
+    fun put(d: ServerData, ids: Collection<String>, from: String, to: String, copy: Boolean) {
+        val cin = LinkedHashMap<String, LinkedHashSet<String>>(); sorts(d.server, "cin").forEach { (k, v) -> cin[k] = LinkedHashSet(v) }; val out = LinkedHashSet(moved(d))
+        for (k in ids) { val c = d.byKey[k] ?: continue; val src = if (from.startsWith("*") || from.startsWith("?")) home(d, c) else from
+            if (src != to && !copy) { if (src == c.group) out.add(k) else cin[src]?.remove(k) }
+            if (c.group == to) out.remove(k) else cin.getOrPut(to) { LinkedHashSet() }.add(k) }
+        savePlaces(d, cin, out); val h = list("hide", d.server); if (h.isNotEmpty() && ids.any { d.byKey[it]?.group in h }) refreshEpgAsync(d) }
+    /** Nimmt hinzugefuegte Sender wieder aus einem Bouquet; back legt verschobene zurueck in das vom Server. */
+    fun takeOut(d: ServerData, ids: Collection<String>, gid: String, back: Boolean) { val s = ids.toHashSet(); val cin = sorts(d.server, "cin"); cin[gid]?.let { cin[gid] = it.filter { k -> k !in s } }; savePlaces(d, cin, moved(d).filter { !back || it !in s }) }
+    fun anyMoved(d: ServerData) = moved(d).isNotEmpty() || custom(d).cin.keys.any { !isOwn(it) }
+    /** Alles wieder wie vom Server; eigene Bouquets behalten ihre Sender als Kopie. */
+    fun resetPlaces(d: ServerData) = savePlaces(d, sorts(d.server, "cin").filter { isOwn(it.key) }, emptyList())
+    fun newGroup(d: ServerData, name: String): String { val n = name.replace('\u0001', ' ').trim(); val l = ownGroups(d.server); l.firstOrNull { it.name.equals(n, true) }?.let { return it.id }
+        val id = "~" + ((l.maxOfOrNull { it.id.drop(1).toIntOrNull() ?: 0 } ?: 0) + 1); saveList("own", d.server, list("own", d.server) + (id + "\u0001" + n))
+        val o = list("order", d.server); if (o.isNotEmpty()) { o.add(o.indexOfLast { isOwn(it) } + 1, id); saveList("order", d.server, o) }; return id }
+    fun renameGroup(d: ServerData, id: String, name: String) = saveList("own", d.server, list("own", d.server).map { if (it.substringBefore('\u0001') == id) id + "\u0001" + name.replace('\u0001', ' ').trim() else it })
+    fun deleteGroup(d: ServerData, id: String) { val s = d.server; savePlaces(d, sorts(s, "cin") - id, moved(d)); saveList("own", s, list("own", s).filter { it.substringBefore('\u0001') != id }); resetSort(s, id); for (k in listOf("hide", "order")) saveList(k, s, list(k, s).filter { it != id }) }
 
     // --- Wie oft wird nachgeladen
     val every = linkedMapOf("Bei jedem Start" to 0L, "Alle 6 Stunden" to 6L, "Alle 12 Stunden" to 12L, "Einmal am Tag" to 24L, "Alle 3 Tage" to 72L, "Einmal pro Woche" to 168L, "Nur von Hand" to -1L)
@@ -97,21 +138,23 @@ object Core {
         if (known.isNotEmpty()) {
             val gone = known.filter { it.key !in ids }; val map = HashMap<String, String>()
             for (g in fresh) gone.entries.firstOrNull { it.value == g.name && it.key !in map }?.let { map[it.key] = g.id }
-            if (map.isNotEmpty()) { for (k in listOf("hide", "order")) saveList(k, s, list(k, s).map { map[it] ?: it }.distinct()); val so = sorts(s); if (so.isNotEmpty()) saveSorts(s, so.mapKeys { map[it.key] ?: it.key }); fresh = fresh.filter { it.id !in map.values } }
+            if (map.isNotEmpty()) { for (k in listOf("hide", "order")) saveList(k, s, list(k, s).map { map[it] ?: it }.distinct()); val so = sorts(s); if (so.isNotEmpty()) saveSorts(s, so.mapKeys { map[it.key] ?: it.key }); val ci = sorts(s, "cin"); if (ci.isNotEmpty()) saveSorts(s, ci.mapKeys { map[it.key] ?: it.key }, "cin"); fresh = fresh.filter { it.id !in map.values } }
             if (fresh.isNotEmpty() && str("newgrp", "Anzeigen") == "Ausblenden") saveList("hide", s, (list("hide", s) + fresh.map { it.id }).distinct())
         } else fresh = emptyList()
         saveList("known", s, n.groups.map { it.id + "\u0001" + it.name })
-        if (old != null) { val f = list("fav", s); val ch = list("chide", s); val so = sorts(s); val lost = (f + ch + so.values.flatten()).distinct().filter { it !in n.byKey && it in old.byKey }
-            if (lost.isNotEmpty()) { val by = HashMap<String, Channel>(); n.channels.forEach { if (it.name !in by) by[it.name] = it }
-                val m = lost.mapNotNull { k -> by[old.byKey[k]!!.name]?.let { k to it.key } }.toMap(); if (m.isNotEmpty()) { fun t(l: List<String>) = l.map { m[it] ?: it }.distinct()
-                    saveList("fav", s, t(f)); if (ch.isNotEmpty()) saveList("chide", s, t(ch)); if (so.isNotEmpty()) saveSorts(s, so.mapValues { t(it.value) }) } } }
+        if (old != null) { val f = list("fav", s); val ch = list("chide", s); val so = sorts(s); val ci = sorts(s, "cin"); val co = list("cout", s); val lost = (f + ch + co + so.values.flatten() + ci.values.flatten()).distinct().filter { it !in n.byKey && it in old.byKey }
+            if (lost.isNotEmpty()) { val by = HashMap<String, Channel>(); val gn = n.groups.associate { it.id to it.name }; val go = old.groups.associate { it.id to it.name }
+                // Gleichnamige Sender gibt es oft mehrfach, deshalb zuerst im gleichnamigen Bouquet suchen
+                n.channels.forEach { if (it.name !in by) by[it.name] = it; val k = it.name + "\u0001" + gn[it.group]; if (k !in by) by[k] = it }
+                val m = lost.mapNotNull { k -> val c = old.byKey[k]!!; (by[c.name + "\u0001" + go[c.group]] ?: by[c.name])?.let { k to it.key } }.toMap(); if (m.isNotEmpty()) { fun t(l: List<String>) = l.map { m[it] ?: it }.distinct()
+                    saveList("fav", s, t(f)); if (ch.isNotEmpty()) saveList("chide", s, t(ch)); if (so.isNotEmpty()) saveSorts(s, so.mapValues { t(it.value) }); if (ci.isNotEmpty()) saveSorts(s, ci.mapValues { t(it.value) }, "cin"); if (co.isNotEmpty()) saveList("cout", s, t(co)) } } }
         return fresh.size
     }
     /** Neue Ausblendliste speichern; kommen Bouquets zurueck, fehlt deren EPG und wird geholt. */
     fun setHidden(d: ServerData, h: Collection<String>) { val old = list("hide", d.server); if (old.toSet() == h.toSet()) return
         saveList("hide", d.server, h); if (old.any { it !in h }) refreshEpgAsync(d) }
     /** "Alle Sender" ohne ausgeblendete Bouquets und Sender. */
-    fun allChannels(d: ServerData): List<Channel> { val h = list("hide", d.server).toHashSet(); val c = list("chide", d.server).toHashSet(); return if (h.isEmpty() && c.isEmpty()) d.channels else d.channels.filter { it.group !in h && it.key !in c } }
+    fun allChannels(d: ServerData): List<Channel> { val c = list("chide", d.server).toHashSet(); if (c.isEmpty() && list("hide", d.server).isEmpty()) return d.channels; val v = seen(d); return d.channels.filter { it.key !in c && v(it) } }
 
     // --- Fortsetzen
     fun resume(key: String): LongArray? = sp.getString("res.$key", null)?.split(",")?.let { longArrayOf(it[0].toLong(), it[1].toLong()) }
@@ -209,8 +252,8 @@ object Core {
         if (d.epgUrl.isBlank() || (!force && !due("evepg", epg.loadedAt(d.server), epgStart.add(d.server.id)))) return
         try {
             status = "EPG wird geladen …"; redraw()
-            val hidden = list("hide", d.server).toHashSet()
-            val n = Net.open(d.epgUrl, d.server.ua, 120000).use { epg.import(d.server, it, d.channels.filter { c -> c.group !in hidden }) { k -> status = "EPG wird geladen … $k Sendungen"; redraw() } }
+            val v = seen(d)
+            val n = Net.open(d.epgUrl, d.server.ua, 120000).use { epg.import(d.server, it, d.channels.filter(v)) { k -> status = "EPG wird geladen … $k Sendungen"; redraw() } }
             epgError = if (n == 0) "Keine passenden EPG-Daten gefunden." else ""
         } catch (e: Throwable) { epgError = "EPG: " + Net.msg(e) }
         status = ""; redraw()
@@ -220,7 +263,7 @@ object Core {
     fun delete(s: Server) {
         val was = active === s
         servers.remove(s); saveServers(); cacheFile(s).delete(); loader.execute { try { epg.clear(s) } catch (e: Exception) { } }
-        sp.edit().remove("fav.${s.id}").remove("hide.${s.id}").remove("order.${s.id}").remove("hidem.${s.id}").remove("known.${s.id}").remove("hides.${s.id}").remove("cont.${s.id}").remove("last.${s.id}").apply()
+        sp.edit().remove("fav.${s.id}").remove("hide.${s.id}").remove("order.${s.id}").remove("hidem.${s.id}").remove("known.${s.id}").remove("cord.${s.id}").remove("chide.${s.id}").remove("own.${s.id}").remove("cin.${s.id}").remove("cout.${s.id}").remove("hides.${s.id}").remove("cont.${s.id}").remove("last.${s.id}").apply()
         if (was) data = null
     }
 

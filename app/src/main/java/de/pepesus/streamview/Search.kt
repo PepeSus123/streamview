@@ -20,7 +20,7 @@ class SearchScreen(a: MainActivity) : Screen(a) {
         q = text; val t = ++token; for (i in 1..4) { found[i] = emptyList(); busy[i] = true; fail[i] = "" }; tab = 0; refresh(false); a.draw()
         fun job(i: Int, work: () -> List<Hit>) = { var e = ""; val r = try { work() } catch (x: Throwable) { e = Net.msg(x); emptyList() }; Core.ui.post { if (t == token) { found[i] = r; busy[i] = false; fail[i] = e; refresh(); a.draw() } }; Unit }
         val visible = Core.allChannels(d)
-        Core.io.execute(job(1) { visible.filter { it.name.contains(q, true) }.take(200).map { Hit(1, it.name, a.groupName(it.group), it) } })
+        Core.io.execute(job(1) { visible.filter { it.name.contains(q, true) }.take(200).map { Hit(1, it.name, a.groupName(Core.home(d, it)), it) } })
         Core.epgPool.execute(job(2) { val now = nowSec(); val by = HashMap<String, Channel>(); visible.forEach { if (it.epgKey !in by) by[it.epgKey] = it }
             Core.epg.search(s, q, now - 3 * 86400).mapNotNull { (k, e) -> val c = by[k] ?: return@mapNotNull null
                 if (e.end <= now && (c.archiveDays <= 0 || e.start < now - c.archiveDays * 86400L)) null else Hit(2, e.title, c.name, c, e) }
@@ -50,7 +50,7 @@ class SearchScreen(a: MainActivity) : Screen(a) {
             K.OK -> rows.getOrNull(list.sel)?.let { h -> val now = nowSec(); val c = h.ch; val e = h.ev
                 if (c != null && e != null && e.end <= now) { a.closeAll(); a.playArchive(c, e) }
                 else if (c != null && e != null && e.start > now) a.push(EpgScreen(a, c, e.start))
-                else if (c != null) { a.closeAll(); a.zap(c, c.group) }
+                else if (c != null) { a.closeAll(); a.zap(c, Core.data?.let { Core.home(it, c) } ?: c.group) }
                 else { val l = found[h.kind].mapNotNull { it.vod }; a.push(MovieScreen(a, h.kind == 4, MovieScreen.Preset("Suche: $q", l, maxOf(0, l.indexOf(h.vod))))) } }
             else -> return false }
         return true

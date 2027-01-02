@@ -1,7 +1,7 @@
 /* StreamView by PepeSus fuer Samsung (Tizen). Bewusst nur ES5, damit es auch auf Geraeten von 2017 laeuft. */
 (function () {
 'use strict';
-var VERSION = '0.7.0';
+var VERSION = '0.8.0';
 var WHITE = '#fff', ACC = '#f5871f', GREY = '#a0a0a0', PRIME = '#70ad11', SEL = '#0050ef', PROG = '#c3461b';
 function $(i) { return document.getElementById(i); }
 function now() { return Date.now() / 1000; }
@@ -18,8 +18,9 @@ function log(s) {
 }
 
 // --- Speicher
+var placed = null;
 var store = { servers: [], active: 0, id: 1 };
-function save() { try { localStorage.setItem('sv', JSON.stringify(store)); } catch (e) {} }
+function save() { placed = null; try { localStorage.setItem('sv', JSON.stringify(store)); } catch (e) {} }
 try { var o = JSON.parse(localStorage.getItem('sv')); if (o && o.servers) store = o; } catch (e) {}
 window.onerror = function (m, f, l) { log('FEHLER ' + m + ' Zeile ' + l); };
 function server() { return store.servers[store.active]; }
@@ -50,7 +51,7 @@ function loadServer(cb) {
         var all = []; chans.forEach(function (c) { if (c.stream_id == null) return;
             var q = { id: String(c.stream_id), name: String(c.name || '?').trim(), logo: c.stream_icon || '', cat: String(c.category_id) }; all.push(q);
             if (!by[q.cat]) { by[q.cat] = { id: q.cat, name: 'Ohne Bouquet', items: [] }; g.push(by[q.cat]); } by[q.cat].items.push(q); });
-        data = { groups: g.filter(function (q) { return q.items.length; }), all: all, byId: {} }; all.forEach(function (q) { data.byId[q.id] = q; });
+        data = { groups: g.filter(function (q) { return q.items.length; }), all: all, byId: {} }; all.forEach(function (q) { data.byId[q.id] = q; }); placed = null; repair(); remember(); save();
         status = ''; log(all.length + ' Sender in ' + data.groups.length + ' Bouquets, ' + (Date.now() - t0) + ' ms'); redraw(); if (cb) cb(null);
     }
     api(s, '', function (r) { var u = r && r.user_info; if (no !== loadNo) return;
@@ -62,7 +63,7 @@ function loadServer(cb) {
 }
 function hidden() { var s = server(); return s.hide || (s.hide = []); }
 function order() { var s = server(); return s.order || []; }
-function ordered() { if (!data) return []; var o = {}, l = order(); if (!l.length) return data.groups; l.forEach(function (k, i) { o[k] = i; }); return data.groups.map(function (g, i) { return [o[g.id] == null ? 1e6 + i : o[g.id], g]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (q) { return q[1]; }); }
+function ordered() { if (!data) return []; var o = {}, l = order(); if (!l.length) return groups(); l.forEach(function (k, i) { o[k] = i; }); return groups().map(function (g, i) { return [o[g.id] == null ? 1e6 + i : o[g.id], g]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (q) { return q[1]; }); }
 function visible() { var h = hidden(); return ordered().filter(function (g) { return h.indexOf(g.id) < 0; }); }
 function ids(l) { return l.map(function (g) { return g.id; }); }
 function moveGroup(id, n) { var v = ids(visible()), i = v.indexOf(id), to = Math.max(0, Math.min(v.length - 1, i + n)), a; if (i < 0 || to === i) return; a = ids(ordered()); a.splice(a.indexOf(id), 1); a.splice(a.indexOf(v[to]) + (to > i ? 1 : 0), 0, id); server().order = a; save(); }
@@ -75,17 +76,54 @@ function cord() { var s = server(); return s.cord || (s.cord = {}); }
 function setOf(l) { var o = {}; l.forEach(function (k) { o[k] = 1; }); return o; }
 function shown(l) { var h = chide(), o; if (!h.length) return l; o = setOf(h); return l.filter(function (c) { return !o[c.id]; }); }
 function ownOrder(g) { var l = cord()[g.id], o = {}; if (!l) return g.items; l.forEach(function (k, i) { o[k] = i; }); return g.items.map(function (c, i) { return [o[c.id] == null ? 1e6 + i : o[c.id], c]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (q) { return q[1]; }); }
-function groupOf(id) { return data ? data.groups.filter(function (q) { return q.id === id; })[0] : null; }
+function groupOf(id) { return data ? groups().filter(function (q) { return q.id === id; })[0] : null; }
 function keysOf(gid) { return gid === '*fav' ? favs().slice() : ids(ownOrder(groupOf(gid))); }
 function saveKeys(gid, l) { if (gid === '*fav') server().fav = l; else cord()[gid] = l; save(); }
 function moveChannel(gid, id, n) { var v = ids(groupItems(gid)), i = v.indexOf(id), to = Math.max(0, Math.min(v.length - 1, i + n)), a; if (i < 0 || to === i) return; a = keysOf(gid); a.splice(a.indexOf(id), 1); a.splice(a.indexOf(v[to]) + (to > i ? 1 : 0), 0, id); saveKeys(gid, a); }
 function moveChannels(gid, m, before) { var a = keysOf(gid), o = setOf(m), rest = a.filter(function (k) { return !o[k]; }), i = before == null ? rest.length : Math.max(0, rest.indexOf(before)); saveKeys(gid, rest.slice(0, i).concat(a.filter(function (k) { return o[k]; }), rest.slice(i))); }
+// Eigene Bouquets: s.own = [[Kennung, Name]]. s.cin = zusaetzlich in einem Bouquet, s.cout = aus dem vom Server herausgenommen
+function isOwn(id) { return id[0] === '~'; }
+function ownGroups() { return server().own || (server().own = []); }
+function cin() { return server().cin || (server().cin = {}); }
+function places() { if (placed) return placed; var c = cin(), there = {}, moved = {}, all = ownGroups().map(function (q) { return { id: q[0], name: q[1], items: [] }; }).concat(data.groups);
+    all.forEach(function (g) { (c[g.id] || []).forEach(function (k) { there[k] = 1; }); });
+    // Ein herausgenommener Sender muss woanders stehen, sonst ist er wieder in seinem urspruenglichen Bouquet
+    (server().cout || []).forEach(function (k) { if (there[k]) moved[k] = 1; });
+    var any = Object.keys(moved).length, list2 = all.map(function (g) { var add = (c[g.id] || []).map(function (k) { return data.byId[k]; }).filter(function (q) { return q && q.cat !== g.id; }); return !add.length && !any ? g : { id: g.id, name: g.name, items: g.items.filter(function (q) { return !moved[q.id]; }).concat(add) }; });
+    return (placed = { groups: list2, moved: moved }); }
+function groups() { return places().groups; }
+function home(q) { var c = cin(), g; if (!places().moved[q.id]) return q.cat; g = groups().filter(function (x) { return (c[x.id] || []).indexOf(q.id) >= 0; })[0]; return g ? g.id : q.cat; }
+/** Steht ein Sender in mindestens einem nicht ausgeblendeten Bouquet? */
+function seen() { var h = setOf(hidden()), m = places().moved, c = cin(), x = {}; groups().forEach(function (g) { if (!h[g.id]) (c[g.id] || []).forEach(function (k) { x[k] = 1; }); }); return function (q) { return (!h[q.cat] && !m[q.id]) || !!x[q.id]; }; }
+function savePlaces(c, out) { var there = {}; Object.keys(c).forEach(function (g) { if (!c[g].length) delete c[g]; else c[g].forEach(function (k) { there[k] = 1; }); }); server().cin = c; server().cout = Object.keys(out).filter(function (k) { return there[k]; }); remember(); save(); }
+/** Sender in ein anderes Bouquet verschieben oder kopieren. from darf auch *all oder *fav sein. */
+function put(l, from, to, copy) { var c = cin(), m = places().moved, out = {}, src = {}, gone = {}, have = setOf(c[to] || []); Object.keys(m).forEach(function (k) { out[k] = 1; });
+    l = l.map(function (k) { return data.byId[k]; }).filter(Boolean); l.forEach(function (q) { src[q.id] = from[0] === '*' ? home(q) : from; });
+    l.forEach(function (q) { var f = src[q.id]; if (f !== to && !copy) { if (f === q.cat) out[q.id] = 1; else (gone[f] || (gone[f] = {}))[q.id] = 1; } if (q.cat === to) delete out[q.id]; else if (!have[q.id]) { have[q.id] = 1; (c[to] || (c[to] = [])).push(q.id); } });
+    Object.keys(gone).forEach(function (f) { c[f] = (c[f] || []).filter(function (k) { return !gone[f][k]; }); }); savePlaces(c, out); }
+/** Nimmt hinzugefuegte Sender wieder heraus; back legt verschobene zurueck in das Bouquet vom Server. */
+function takeOut(l, gid, back) { var o = setOf(l), c = cin(), m = places().moved, out = {}; Object.keys(m).forEach(function (k) { if (!back || !o[k]) out[k] = 1; }); c[gid] = (c[gid] || []).filter(function (k) { return !o[k]; }); savePlaces(c, out); }
+function anyMoved() { return Object.keys(places().moved).length > 0 || Object.keys(cin()).some(function (g) { return !isOwn(g); }); }
+function resetPlaces() { var c = cin(); Object.keys(c).forEach(function (g) { if (!isOwn(g)) delete c[g]; }); savePlaces(c, {}); }
+function newGroup(name) { var l = ownGroups(), o = order(), n = 0, i, id, at = 0; for (i = 0; i < l.length; i++) { if (l[i][1].toLowerCase() === name.toLowerCase()) return l[i][0]; n = Math.max(n, +l[i][0].substr(1) || 0); }
+    id = '~' + (n + 1); l.push([id, name]); if (o.length) { o.forEach(function (k, j) { if (isOwn(k)) at = j + 1; }); o.splice(at, 0, id); } save(); return id; }
+function deleteGroup(id) { var s = server(), c = cin(), m = places().moved; delete c[id]; s.own = ownGroups().filter(function (q) { return q[0] !== id; }); delete cord()[id]; s.hide = hidden().filter(function (k) { return k !== id; }); s.order = order().filter(function (k) { return k !== id; }); placed = null; savePlaces(c, m); }
+
+// Aendert der Anbieter seine internen Nummern, wird ueber die gemerkten Namen neu zugeordnet
+function usedIds() { var s = server(), l = (s.fav || []).concat(s.chide || [], s.cout || []); [s.cin || {}, s.cord || {}].forEach(function (m) { Object.keys(m).forEach(function (g) { l = l.concat(m[g]); }); }); return Object.keys(setOf(l)); }
+function remember() { if (!data) return; var s = server(), n = {}, old = s.nm || {}, gn = {}; data.groups.forEach(function (g) { gn[g.id] = g.name; }); usedIds().forEach(function (k) { var q = data.byId[k]; if (q) n[k] = [q.name, gn[q.cat]]; else if (old[k]) n[k] = old[k]; }); s.nm = n; s.gn = gn; }
+function repair() { var s = server(), nm = s.nm || {}, gn = s.gn || {}, gi = {}, gm = {}, by = {}, m = {}, lost, any = false;
+    data.groups.forEach(function (g) { gi[g.id] = g.name; }); Object.keys(gn).forEach(function (k) { if (gi[k] != null) return; var f = data.groups.filter(function (g) { return g.name === gn[k] && gn[g.id] == null; })[0]; if (f) { gm[k] = f.id; any = true; } });
+    lost = usedIds().filter(function (k) { return !data.byId[k] && nm[k]; });
+    if (lost.length) { data.all.forEach(function (q) { var k = q.name + '\u0001' + gi[q.cat]; if (!by['n' + q.name]) by['n' + q.name] = q.id; if (!by['g' + k]) by['g' + k] = q.id; }); lost.forEach(function (k) { var t = by['g' + nm[k][0] + '\u0001' + nm[k][1]] || by['n' + nm[k][0]]; if (t) { m[k] = t; any = true; } }); }
+    if (!any) return; function t(l, x) { var o = {}; return (l || []).map(function (k) { return x[k] || k; }).filter(function (k) { if (o[k]) return false; return (o[k] = 1); }); } function u(a) { var b = {}; Object.keys(a || {}).forEach(function (g) { b[gm[g] || g] = t(a[g], m); }); return b; }
+    s.fav = t(s.fav, m); s.chide = t(s.chide, m); s.cout = t(s.cout, m); s.hide = t(s.hide, gm); s.order = t(s.order, gm); s.cin = u(s.cin); s.cord = u(s.cord); if (s.last) { s.last.g = gm[s.last.g] || s.last.g; if (gm[group]) group = gm[group]; } log('Anbieter hat Nummern geändert: ' + Object.keys(m).length + ' Sender und ' + Object.keys(gm).length + ' Bouquets neu zugeordnet'); }
 function groupItems(id) { if (!data) return [];
     if (id === '*fav') return favs().map(function (k) { return data.byId[k]; }).filter(Boolean);
-    if (id === '*all') { var h = hidden(); return shown(h.length ? data.all.filter(function (c) { return h.indexOf(c.cat) < 0; }) : data.all); }
-    var g = data.groups.filter(function (q) { return q.id === id; })[0]; return g ? shown(ownOrder(g)) : []; }
+    if (id === '*all') { var h = hidden(); return shown(h.length ? data.all.filter(seen()) : data.all); }
+    var g = groupOf(id); return g ? shown(ownOrder(g)) : []; }
 function groupList() { if (!data) return []; return [{ id: '*fav', name: 'Favoriten', n: groupItems('*fav').length }, { id: '*all', name: 'Alle Sender', n: groupItems('*all').length }].concat(visible().map(function (g) { return { id: g.id, name: g.name, n: shown(g.items).length }; })); }
-function groupName(id) { var g = groupList().filter(function (q) { return q.id === id; })[0]; return g ? g.name : 'Kanalliste'; }
+function groupName(id) { var g = groupOf(id); return id === '*fav' ? 'Favoriten' : id === '*all' ? 'Alle Sender' : g ? g.name : 'Kanalliste'; }
 
 // --- EPG, wird nur fuer sichtbare Sender geholt
 var epg = {}, wait = [], busy = 0;
@@ -258,7 +296,7 @@ var list = { pig: true, f: 'ch', box: new Box(36, 77, 758, 35, 16), col: new Box
     draw: function () { var open = list.f !== 'ch', b = list.box, c = list.col, fv = favs(), nw, it, l, e, n, t = now(), nx; var tvOn = !mini().off, y0 = tvOn ? 374 : 145; windowBg(list.f === 'srv' ? 'Server' : list.moving ? 'Bouquet verschieben: ' + list.title : list.cmove ? 'Sender verschieben: ' + list.title : list.cm ? 'Sender markieren: ' + list.title : data ? list.title : 'Kanalliste', tvOn); if (store.servers.length > 1) text(server().name, 860, 22, 260, 26, 18, GREY, 'R');
         b.x = open ? 318 : 36; b.w = open ? 476 : 758;
         if (open) c.draw(function (i, y, s) { var q, w, m; if (list.f === 'grp') { q = list.groups[i]; w = width(String(q.n), 17); m = list.marks.indexOf(q.id) >= 0 ? 24 : 0; if (m) { if (!s) rect(c.x, y, c.w, 35, '#5a3c00'); check(c.x + 6, y + 8); } text(q.n, c.x, y, c.w - 8, 35, 17, s ? WHITE : GREY, 'R'); text(q.name, c.x + 10 + m, y, c.w - w - 28 - m, 35, 22, q.id === group && !s ? PRIME : q.id[0] === '*' && !s ? ACC : WHITE); } else { q = store.servers[i]; text(q.name, c.x + 10, y, c.w - 18, 35, 22, i === store.active && !s ? PRIME : WHITE); } });
-        if (!list.items.length) para(!data ? status || 'Kein Server geladen' : list.gid === '*fav' ? 'Noch keine Favoriten.\nIn der Kanalliste fügt die Pause-Taste einen Sender hinzu.' : 'Keine Sender', b.x + 10, 200, b.w - 20, 120, 21, GREY, true);
+        if (!list.items.length) para(!data ? status || 'Kein Server geladen' : list.gid === '*fav' ? 'Noch keine Favoriten.\nIn der Kanalliste fügt die Pause-Taste einen Sender hinzu.' : isOwn(list.gid) ? 'Noch leer.\nIn einem anderen Bouquet: OK lang → Sender verschieben, markieren, ausblenden → In anderes Bouquet kopieren.' : 'Keine Sender', b.x + 10, 200, b.w - 20, 120, 21, GREY, true);
         nw = Math.max(34, width(String(list.items.length), 22));
         b.draw(function (i, y, s0) { var q = list.items[i], s = s0 && !open, e = live(near(q)), x = b.x + 4, on = channel && q.id === channel.id && !s, end = b.x + b.w - 8, im, bx, m;
             if (s0 && open) { rect(b.x, y, b.w, 35, '#000'); frame(b.x, y, b.w, 35, 1, '#606060'); }
@@ -293,10 +331,17 @@ var list = { pig: true, f: 'ch', box: new Box(36, 77, 758, 35, 16), col: new Box
 function fav(c) { var l = favs(), i = l.indexOf(c.id); if (i < 0) l.push(c.id); else l.splice(i, 1); save(); if (group === '*fav') playlist = groupItems('*fav'); app.toast(i < 0 ? 'Zu den Favoriten hinzugefügt' : 'Aus den Favoriten entfernt'); }
 function own() { return list.gid === '*fav' || list.gid[0] !== '*'; }
 function hideCh(l) { var h = chide(), o = setOf(h); l.forEach(function (k) { if (!o[k]) h.push(k); }); save(); }
-function sortMenu(c) { var r = [], n = list.items.length, g = groupOf(list.gid), h = chide(), hid;
+/** Zielbouquet waehlen und die Sender dorthin verschieben oder kopieren */
+function target(m, copy, done) { var from = list.gid, gs = visible().filter(function (g) { return g.id !== from; });
+    function go(id, name) { put(m, from, id, copy); done((m.length === 1 ? '„' + data.byId[m[0]].name + '“' : m.length + ' Sender') + ' nach „' + name + '“ ' + (copy ? 'kopiert' : 'verschoben')); }
+    app.push(choice(copy ? 'Wohin kopieren?' : 'Wohin verschieben?', [['Neues Bouquet anlegen …', function () { ask('Name des neuen Bouquets', function (v) { var id = newGroup(v); go(id, groupName(id)); }); }]].concat(gs.map(function (g) { return [g.name, function () { go(g.id, g.name); }]; })), gs.length ? 1 : 0)); }
+function sortMenu(c) { var r = [], n = list.items.length, at = list.box.sel, g = isOwn(list.gid) ? null : groupOf(list.gid), h = chide(), hid;
     if (own()) { r.push(['Verschieben', function () { list.cmove = true; }]); r.push(['Ganz nach oben', function () { moveChannel(list.gid, c.id, -n); list.again(c.id); }]); r.push(['Ganz nach unten', function () { moveChannel(list.gid, c.id, n); list.again(c.id); }]); }
+    if (list.gid !== '*fav') r.push(['In anderes Bouquet verschieben', function () { target([c.id], false, function (t) { list.again(own() ? null : c.id, at); app.toast(t); }); }]);
+    r.push(['In anderes Bouquet kopieren', function () { target([c.id], true, function (t) { list.again(c.id); app.toast(t); }); }]);
+    if ((cin()[list.gid] || []).indexOf(c.id) >= 0) { if (places().moved[c.id]) r.push(['Zurück nach „' + groupName(c.cat) + '“', function () { takeOut([c.id], list.gid, true); list.again(null, at); app.toast('„' + c.name + '“ zurückgelegt'); }]); else r.push(['Aus diesem Bouquet entfernen', function () { takeOut([c.id], list.gid, false); list.again(null, at); app.toast('„' + c.name + '“ entfernt'); }]); }
     r.push(['Mehrere markieren', function () { list.cm = []; }]);
-    if (list.gid !== '*fav') r.push(['Ausblenden', function () { hideCh([c.id]); list.again(null); app.toast('„' + c.name + '“ ausgeblendet'); }]);
+    if (list.gid !== '*fav' && !isOwn(list.gid)) r.push(['Ausblenden', function () { hideCh([c.id]); list.again(null); app.toast('„' + c.name + '“ ausgeblendet'); }]);
     hid = h.length ? (g ? ownOrder(g) : data.all).filter(function (q) { return h.indexOf(q.id) >= 0; }) : [];
     if (hid.length) r.push(['Ausgeblendete wieder zeigen (' + hid.length + ')', function () { function show(l) { var o = setOf(ids(l)); server().chide = chide().filter(function (k) { return !o[k]; }); save(); list.again(l[0].id); }
         app.push(choice('Wieder zeigen', [['Alle ' + hid.length, function () { show(hid); }]].concat(hid.map(function (q) { return [q.name, function () { show([q]); }]; })))); }]);
@@ -307,7 +352,10 @@ function markMenu(m) { var r = [], n = m.length, c = list.items[list.box.sel], o
     function done(t, id) { list.cm = null; list.again(id); app.toast(t); }
     if (own()) { if (c && !o[c.id]) r.push(['Vor „' + c.name + '“ verschieben', function () { moveChannels(list.gid, m, c.id); done(n + ' verschoben', first.id); }]);
         r.push(['Ganz nach oben', function () { moveChannels(list.gid, m, rest[0] && rest[0].id); done(n + ' verschoben', first.id); }]); r.push(['Ganz nach unten', function () { moveChannels(list.gid, m, null); done(n + ' verschoben', first.id); }]); }
-    if (list.gid !== '*fav') { r.push(['Markierte ausblenden', function () { var nx = list.items.slice(list.box.sel).filter(function (q) { return !o[q.id]; })[0]; hideCh(m); done(n + ' ausgeblendet', nx && nx.id); }]);
+    if (list.gid !== '*fav') r.push(['In anderes Bouquet verschieben', function () { var nx = list.items.slice(list.box.sel).filter(function (q) { return !o[q.id]; })[0]; target(m, false, function (t) { done(t, own() ? nx && nx.id : c && c.id); }); }]);
+    r.push(['In anderes Bouquet kopieren', function () { target(m, true, function (t) { done(t, c && c.id); }); }]);
+    var ad = setOf(cin()[list.gid] || []); if (m.every(function (k) { return ad[k]; })) r.push([isOwn(list.gid) ? 'Aus diesem Bouquet entfernen' : 'Zurück ins ursprüngliche Bouquet', function () { takeOut(m, list.gid, true); done(n + ' entfernt', null); }]);
+    if (list.gid !== '*fav') { if (!isOwn(list.gid)) r.push(['Markierte ausblenden', function () { var nx = list.items.slice(list.box.sel).filter(function (q) { return !o[q.id]; })[0]; hideCh(m); done(n + ' ausgeblendet', nx && nx.id); }]);
         r.push(['Zu den Favoriten hinzufügen', function () { var f = favs(); m.forEach(function (k) { if (f.indexOf(k) < 0) f.push(k); }); save(); done(n + ' zu den Favoriten hinzugefügt', c && c.id); }]); }
     else r.push(['Aus den Favoriten entfernen', function () { server().fav = favs().filter(function (k) { return !o[k]; }); save(); done(n + ' aus den Favoriten entfernt', null); }]);
     r.push(['Markierung aufheben', function () { list.cm = null; }]); app.push(choice(n === 1 ? '1 Sender markiert' : n + ' Sender markiert', r)); }
@@ -317,13 +365,17 @@ function groupMenu(q) { var r = [], m = list.marks.slice(), n; if (!data || !q) 
     function hide(l) { var h = hidden(); l.forEach(function (k) { if (h.indexOf(k) < 0) h.push(k); }); save(); }
     if (m.length) { n = m.length; var pos = list.col.sel, star = q.id[0] === '*';
         r.push(['Markierte ausblenden', function () { var nx = list.groups.slice(pos).filter(function (g) { return m.indexOf(g.id) < 0; })[0]; hide(m); fresh(nx && nx.id, pos, n + ' ausgeblendet'); }]);
-        r.push(['Nur Markierte anzeigen, andere ausblenden', function () { server().hide = ids(data.groups).filter(function (k) { return m.indexOf(k) < 0; }); save(); fresh(m[0], 2, 'Nur noch ' + n + ' sichtbar'); }]);
+        r.push(['Nur Markierte anzeigen, andere ausblenden', function () { server().hide = ids(groups()).filter(function (k) { return m.indexOf(k) < 0; }); save(); fresh(m[0], 2, 'Nur noch ' + n + ' sichtbar'); }]);
         if (!star && m.indexOf(q.id) < 0) r.push(['Vor „' + q.name + '“ verschieben', function () { moveGroups(m, q.id); fresh(m[0], pos, n + ' verschoben'); }]);
         r.push(['Ganz nach oben', function () { var f = ids(ordered()).filter(function (k) { return m.indexOf(k) < 0; })[0]; moveGroups(m, f); fresh(m[0], 2, n + ' verschoben'); }]);
         r.push(['Ganz nach unten', function () { moveGroups(m, null); fresh(m[0], 2, n + ' verschoben'); }]);
         r.push(['Markierung aufheben', function () { list.marks = []; }]); app.push(choice(n === 1 ? '1 Bouquet markiert' : n + ' Bouquets markiert', r)); return; }
     if (q.id[0] !== '*') { r.push(['Verschieben', function () { list.moving = true; }]); r.push(['Markieren', function () { list.mark(); }]); r.push(['Ganz nach oben', function () { moveGroup(q.id, -1e6); fresh(q.id, 2); }]); r.push(['Ganz nach unten', function () { moveGroup(q.id, 1e6); fresh(q.id, 2); }]); r.push(['Ausblenden', function () { var p = list.col.sel; hide([q.id]); fresh(null, p, '„' + q.name + '“ ausgeblendet'); }]); }
     if (hidden().length) r.push(['Ausgeblendete wieder zeigen (' + hidden().length + ')', function () { var h = hidden().slice(), l = ordered().filter(function (g) { return h.indexOf(g.id) >= 0; }); app.push(choice('Wieder zeigen', [['Alle ' + l.length, function () { server().hide = []; save(); fresh(q.id, 0); }]].concat(l.map(function (g) { return [g.name, function () { server().hide = hidden().filter(function (k) { return k !== g.id; }); save(); fresh(g.id, 0); }]; })))); }]);
+    if (isOwn(q.id)) { r.push(['Umbenennen', function () { ask('Name des Bouquets', function (v) { ownGroups().forEach(function (x) { if (x[0] === q.id) x[1] = v; }); save(); fresh(q.id, 0); }, q.name); }]);
+        r.push(['Löschen', function () { app.push(choice('„' + q.name + '“ löschen?', [['Nein', function () {}], ['Ja, löschen', function () { var p = list.col.sel; deleteGroup(q.id); if (group === q.id) group = '*all'; fresh(null, p, '„' + q.name + '“ gelöscht, die Sender sind noch da'); playlist = groupItems(group); }]])); }]); }
+    r.push(['Neues Bouquet anlegen', function () { ask('Name des neuen Bouquets', function (v) { fresh(newGroup(v), 2); }); }]);
+    if (anyMoved()) r.push(['Alle verschobenen Sender zurücklegen', function () { resetPlaces(); fresh(q.id, 0, 'Alle Sender stehen wieder im ursprünglichen Bouquet'); playlist = groupItems(group); }]);
     if (order().length) r.push(['Reihenfolge vom Server wiederherstellen', function () { server().order = []; save(); fresh(q.id, 0); }]);
     if (r.length) app.push(choice(q.name, r)); else app.toast('Dieses Bouquet bleibt immer oben'); }
 function serverMenu(i) { var s = store.servers[i]; app.push(choice(s.name, [['Bearbeiten', function () { form.open(i); }], ['Neuen Server hinzufügen', function () { form.open(null); }], ['Löschen', function () { app.push(choice('„' + s.name + '“ löschen?', [['Nein', function () {}], ['Ja, löschen', function () { store.servers.splice(i, 1); store.active = i < store.active ? store.active - 1 : i === store.active ? 0 : store.active; save(); app.clear(); app.start(); }]])); }]])); }
@@ -393,10 +445,10 @@ var movies = (function () {
 
 // --- Einzelne Texteingabe
 var asking = null;
-function ask(t, cb) { asking = cb; $('atitle').textContent = t; $('ai').value = ''; $('ask').style.display = 'block'; setTimeout(function () { if (asking) $('ai').focus(); }, 50); }
+function ask(t, cb, v) { asking = cb; $('atitle').textContent = t; $('ai').value = v || ''; $('ask').style.display = 'block'; setTimeout(function () { if (asking) $('ai').focus(); }, 50); }
 function askKey(c) { var f = asking, v = $('ai').value.trim(); if (c !== 13 && c !== 65376 && c !== 65385 && c !== 10009) return; asking = null; $('ai').blur(); $('ask').style.display = 'none'; if ((c === 13 || c === 65376) && v) f(v); redraw(); }
 
-function choice(title, rows) { var n = Math.min(rows.length, 10), w = 760, h = n * 44 + 92, y = (720 - h) / 2, b = new Box(280, y + 70, 720, 44, 10); b.n = rows.length; var v = { over: true,
+function choice(title, rows, sel) { var n = Math.min(rows.length, 10), w = 760, h = n * 44 + 92, y = (720 - h) / 2, b = new Box(280, y + 70, 720, 44, 10); b.n = rows.length; b.sel = sel || 0; var v = { over: true,
     draw: function () { rect(260, y, w, h, 'rgba(0,0,0,.94)'); frame(260, y, w, h, 2, '#9a9a9a'); text(title, 284, y + 12, 710, 44, 28, ACC, 'L', true); b.draw(function (i, yy) { text(rows[i][0], 294, yy, 690, 44, 24, WHITE); }); },
     key: function (k, rep) { if (k === 'up') b.move(-1, rep); else if (k === 'down') b.move(1, rep); else if (k === 'ok') { app.pop(); rows[b.sel][1](); } else if (k === 'left') app.pop(); else return k !== 'back'; return true; } }; return v; }
 
@@ -427,7 +479,7 @@ var form = { i: 0, edit: null, typing: false, busy: false,
         if (!/^https?:\/\/[^\/\s]+/i.test(u)) { $('msg').textContent = 'Bitte die Adresse eintragen.'; return; } if (!v[2] || !v[3]) { $('msg').textContent = 'Bitte Benutzername und Passwort eintragen.'; return; }
         $('f1').value = u; form.busy = true; $('msg').textContent = 'Anmeldung wird geprüft …'; var s = { url: u, user: v[2], pass: v[3] }, tag = form.edit;
         api(s, '', function (r) { form.busy = false; if (!form.on) return; var q = r && r.user_info; if (!q || String(q.auth) === '0') { $('msg').textContent = 'Benutzername oder Passwort falsch.'; return; } if (q.status && q.status !== 'Active') { $('msg').textContent = 'Der Zugang ist nicht aktiv (' + q.status + ').'; return; }
-            s.name = v[0] || u.replace(/^https?:\/\//, '').replace(/[:\/].*$/, ''); var old = tag == null ? null : store.servers[tag]; if (old) { var same = old.url === s.url && old.user === s.user; if (same) { s.fav = old.fav; s.hide = old.hide; s.last = old.last; s.order = old.order; s.pos = old.pos; s.cord = old.cord; s.chide = old.chide; s.m3 = old.m3; s.tsok = old.tsok; } store.servers[tag] = s; store.active = tag; } else { store.servers.push(s); store.active = store.servers.length - 1; } save(); form.close(); app.clear(); app.start(); },
+            s.name = v[0] || u.replace(/^https?:\/\//, '').replace(/[:\/].*$/, ''); var old = tag == null ? null : store.servers[tag]; if (old) { var same = old.url === s.url && old.user === s.user; if (same) { s.fav = old.fav; s.hide = old.hide; s.last = old.last; s.order = old.order; s.pos = old.pos; s.cord = old.cord; s.chide = old.chide; s.own = old.own; s.cin = old.cin; s.cout = old.cout; s.nm = old.nm; s.gn = old.gn; s.m3 = old.m3; s.tsok = old.tsok; } store.servers[tag] = s; store.active = tag; } else { store.servers.push(s); store.active = store.servers.length - 1; } save(); form.close(); app.clear(); app.start(); },
             function (e) { form.busy = false; $('msg').textContent = e + '. Adresse und Internetverbindung prüfen.'; }, 20000); } };
 
 // --- Gesamtbild

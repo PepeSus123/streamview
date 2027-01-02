@@ -67,7 +67,7 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
         if (!gid.startsWith("?")) { val k = items.getOrNull(list.sel)?.key; val s = list.sel; val m = cm; load(gid); cm = m; list.sel = items.indexOfFirst { it.key == k }.let { if (it < 0) s else it }; list.clamp() } }
     private fun load(id: String) { gid = id; items = a.groupItems(id); title = a.groupName(id); list.size = items.size; list.sel = maxOf(0, items.indexOfFirst { it.key == a.channel?.key }); moving = false; cm = null; dwell() }
     /** Nach dem Verschieben oder Ausblenden: gleiche Liste neu lesen und den Sender wieder anfahren. */
-    private fun again(key: String?, pos: Int = list.sel) { items = a.groupItems(gid); list.size = items.size; list.sel = items.indexOfFirst { it.key == key }.let { if (it < 0) pos else it }; list.clamp(); a.playlist = if (a.groupId == gid) items else a.groupItems(a.groupId); dwell() }
+    private fun again(key: String?, pos: Int = list.sel) { items = if (gid.startsWith("?")) Core.list("chide", Core.data!!.server).toHashSet().let { h -> items.filter { it.key !in h } } else a.groupItems(gid); list.size = items.size; list.sel = items.indexOfFirst { it.key == key }.let { if (it < 0) pos else it }; list.clamp(); a.playlist = if (a.groupId == gid) items else a.groupItems(a.groupId); dwell() }
     fun move(d: Int, rep: Boolean = false) { list.move(d, rep); dwell() }
     private val fb = Runnable { val s = Core.data?.server; val c = items.getOrNull(list.sel); if (s != null && c != null) Core.epg.fallback(s, c) }
     private fun dwell() { a.stage.removeCallbacks(fb); a.stage.postDelayed(fb, 700) }
@@ -87,7 +87,7 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
                 if (f == F.GROUP) { val q = groups[i]; val w = g.width("${counts[i]}", 17f); val mk = q.first in marks; if (mk && !sel) g.rect(col.x, y, col.w, 35f, 0xFF5A3C00.toInt()); if (mk) g.check(col.x + 6, y + 8, true)
                     val o = if (mk) 24f else 0f; g.text("${counts[i]}", col.x, y, col.w - 8, 35f, 17f, if (sel) Skin.WHITE else Skin.GREY, G.A.R); g.text(q.second, col.x + 10 + o, y, col.w - w - 28 - o, 35f, 22f, if (q.first == a.groupId && !sel) Skin.PRIME else if (q.first.startsWith("*") && !sel) Skin.accent else Skin.WHITE) }
                 else { val q = Core.servers[i]; g.text(q.name, col.x + 10, y, col.w - 18, 35f, 22f, if (q === s && !sel) Skin.PRIME else Skin.WHITE) } } }
-        if (items.isEmpty()) g.para(if (d == null) Core.status.ifBlank { "Kein Server geladen" } else if (gid == "*fav") "Noch keine Favoriten.\nIn der Kanalliste fügt die Pause-Taste einen Sender hinzu." else "Keine Sender", list.x + 10, 200f, list.w - 20, 120f, 21f, Skin.GREY, true)
+        if (items.isEmpty()) g.para(if (d == null) Core.status.ifBlank { "Kein Server geladen" } else if (gid == "*fav") "Noch keine Favoriten.\nIn der Kanalliste fügt die Pause-Taste einen Sender hinzu." else if (Core.isOwn(gid)) "Noch leer.\nIn einem anderen Bouquet: ☰ → Sender verschieben, markieren, ausblenden → In anderes Bouquet kopieren." else "Keine Sender", list.x + 10, 200f, list.w - 20, 120f, 21f, Skin.GREY, true)
         val pic = Core.on("picons", true); val pr = Core.on("listprogress", true); val nw = maxOf(34f, g.width("${items.size}", 22f)); val cur = a.channel?.key
         list.draw(g) { i, y, sel0 -> val c = items[i]; val sel = sel0 && !open; val e = if (s != null) Core.epg.now(s, c) else null
             if (sel0 && open) { g.rect(list.x, y, list.w, 35f, 0xFF000000.toInt()); g.frame(list.x, y, list.w, 35f, 1f, 0xFF606060.toInt()) }
@@ -141,7 +141,7 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
             K.LEFT -> if (!rep) { if (d != null) openGroups() else openServers() }
             K.RIGHT, K.INFO, K.GUIDE -> if (!rep) items.getOrNull(list.sel)?.let { a.push(EpgScreen(a, it)) }
             K.OK -> items.getOrNull(list.sel)?.let { c ->
-                val same = c.key == a.channel?.key && a.mode == Mode.LIVE; val grp = if (gid.startsWith("?")) c.group else gid
+                val same = c.key == a.channel?.key && a.mode == Mode.LIVE; val grp = if (gid.startsWith("?")) Core.home(d!!, c) else gid
                 if (!same) a.zap(c, grp) else { a.groupId = grp; a.playlist = a.groupItems(grp); Core.set("last.${d!!.server.id}", "$grp\u0001${c.key}") }
                 if (same || !Core.on("preview", false)) { a.closeAll(); a.showBar() } }
             K.PLAY -> items.getOrNull(list.sel)?.let { fav(it) }
@@ -169,7 +169,7 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
             fun done(text: String, id: String?) { marks.clear(); openGroups(); col.sel = groups.indexOfFirst { it.first == id }.let { if (it < 0) minOf(2, groups.size - 1) else it }; load(groups[col.sel].first); if (a.groupId == "*all") a.playlist = a.groupItems("*all"); a.toast(text) }
             val nx = groups.drop(col.sel).firstOrNull { it.first !in m }?.first
             r.add("Markierte ausblenden" to { Core.setHidden(d, h + m); done("${m.size} ausgeblendet", nx) })
-            r.add("Nur Markierte anzeigen, alle anderen ausblenden" to { Core.setHidden(d, d.groups.map { it.id }.filter { it !in m }); done("Nur noch ${m.size} sichtbar", m.first()) })
+            r.add("Nur Markierte anzeigen, alle anderen ausblenden" to { Core.setHidden(d, Core.groups(d).map { it.id }.filter { it !in m }); done("Nur noch ${m.size} sichtbar", m.first()) })
             if (!q.first.startsWith("*") && q.first !in m) r.add("Vor „${q.second}“ verschieben" to { Core.moveGroups(d, m, q.first); done("${m.size} verschoben", m.first()) })
             r.add("Ganz nach oben" to { Core.moveGroups(d, m, Core.orderedGroups(d).firstOrNull { it.id !in m }?.id); done("${m.size} verschoben", m.first()) })
             r.add("Ganz nach unten" to { Core.moveGroups(d, m, null); done("${m.size} verschoben", m.first()) })
@@ -180,16 +180,29 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
             r.add("Verschieben" to { gmove = true })
             r.add("Ganz nach oben" to { Core.moveGroup(d, q.first, -n); fresh(2) }); r.add("Ganz nach unten" to { Core.moveGroup(d, q.first, n); fresh(n - 1) })
             r.add("Ausblenden" to { val p = col.sel; h.add(q.first); Core.setHidden(d, h); fresh(p) }) }
+        if (Core.isOwn(q.first)) { r.add("Umbenennen" to { a.input("Name des Bouquets", q.second) { if (it.isNotBlank()) { Core.renameGroup(d, q.first, it); fresh(col.sel) } } })
+            r.add("Löschen" to { a.push(Choice(a, "„${q.second}“ löschen?", listOf("Nein", "Ja, löschen"), 0) { i -> if (i == 1) { val p = col.sel; Core.deleteGroup(d, q.first); if (a.groupId == q.first) a.groupId = "*all"; fresh(p); a.playlist = a.groupItems(a.groupId); a.toast("„${q.second}“ gelöscht, die Sender sind noch da") } }) }) }
         r.add("Ausgeblendete wieder zeigen (Liste mit Haken)" to { a.push(CheckScreen(a, "Bouquets auswählen", Core.orderedGroups(d).map { Triple(it.id, it.name, "${it.items.size}") }, h) { n -> Core.setHidden(d, n); if (a.groupId == "*all") a.playlist = a.groupItems("*all") }) })
+        r.add("Neues Bouquet anlegen" to { a.input("Name des neuen Bouquets", "") { if (it.isNotBlank()) { val id = Core.newGroup(d, it); openGroups(); fresh(maxOf(0, groups.indexOfFirst { g -> g.first == id })) } } })
+        if (Core.anyMoved(d)) r.add("Alle verschobenen Sender zurücklegen" to { Core.resetPlaces(d); fresh(col.sel); a.playlist = a.groupItems(a.groupId); a.toast("Alle Sender stehen wieder in ihrem ursprünglichen Bouquet") })
         if (Core.list("order", s).isNotEmpty()) r.add("Reihenfolge vom Server wiederherstellen" to { Core.saveList("order", s, emptyList()); fresh(0) })
         a.push(Choice(a, q.second, r.map { it.first }, 0) { r[it].second() }) }
     private fun own() = gid == "*fav" || (!gid.startsWith("*") && !gid.startsWith("?"))
     private fun hide(d: ServerData, l: Collection<String>) = Core.saveList("chide", d.server, (Core.list("chide", d.server) + l).distinct())
+    /** Zielbouquet waehlen und die Sender dorthin verschieben oder kopieren. */
+    private fun target(m: Set<String>, copy: Boolean, done: (String) -> Unit) { val d = Core.data ?: return; val from = gid; val gs = Core.visibleGroups(d).filter { it.id != from }
+        fun go(id: String, name: String) { Core.put(d, m, from, id, copy); val w = if (m.size == 1) "„${d.byKey[m.first()]?.name}“" else "${m.size} Sender"; done("$w nach „$name“ " + if (copy) "kopiert" else "verschoben") }
+        a.push(Choice(a, if (copy) "Wohin kopieren?" else "Wohin verschieben?", listOf("Neues Bouquet anlegen …") + gs.map { it.name }, if (gs.isEmpty()) 0 else 1) { i ->
+            if (i > 0) go(gs[i - 1].id, gs[i - 1].name) else a.input("Name des neuen Bouquets", "") { if (it.isNotBlank()) { val id = Core.newGroup(d, it); go(id, a.groupName(id)) } } }) }
     private fun sortMenu(c: Channel) { val d = Core.data ?: return; val s = d.server; val r = ArrayList<Pair<String, () -> Unit>>(); val n = items.size
         if (own()) { r.add("Verschieben" to { moving = true }); r.add("Ganz nach oben" to { Core.moveChannel(d, gid, c.key, -n); again(c.key) }); r.add("Ganz nach unten" to { Core.moveChannel(d, gid, c.key, n); again(c.key) }) }
-        if (!gid.startsWith("?")) r.add("Mehrere markieren" to { cm = LinkedHashSet() })
-        if (gid != "*fav") r.add("Ausblenden" to { val p = list.sel; hide(d, listOf(c.key)); if (gid.startsWith("?")) { items = items.filter { it.key != c.key }; list.size = items.size; list.clamp() } else again(null, p); a.toast("„${c.name}“ ausgeblendet") })
-        val g = d.groups.firstOrNull { it.id == gid }; val h = Core.list("chide", s)
+        if (gid != "*fav") r.add("In anderes Bouquet verschieben" to { val p = list.sel; target(setOf(c.key), false) { again(if (own()) null else c.key, p); a.toast(it, 4000) } })
+        r.add("In anderes Bouquet kopieren" to { target(setOf(c.key), true) { again(c.key); a.toast(it, 4000) } })
+        if (c.key in Core.added(d, gid)) { val p = list.sel; if (c.key in Core.moved(d)) r.add("Zurück nach „${a.groupName(c.group)}“" to { Core.takeOut(d, listOf(c.key), gid, true); again(null, p); a.toast("„${c.name}“ zurückgelegt") })
+            else r.add("Aus diesem Bouquet entfernen" to { Core.takeOut(d, listOf(c.key), gid, false); again(null, p); a.toast("„${c.name}“ entfernt") }) }
+        r.add("Mehrere markieren" to { cm = LinkedHashSet() })
+        if (gid != "*fav" && !Core.isOwn(gid)) r.add("Ausblenden" to { val p = list.sel; hide(d, listOf(c.key)); if (gid.startsWith("?")) { items = items.filter { it.key != c.key }; list.size = items.size; list.clamp() } else again(null, p); a.toast("„${c.name}“ ausgeblendet") })
+        val g = Core.group(d, gid).takeIf { !Core.isOwn(gid) }; val h = Core.list("chide", s)
         if (g != null) r.add("Sender auswählen (Liste mit Haken)" to { pick(d, Core.orderedChannels(d, g)) }) else if (h.any { it in d.byKey }) r.add("Ausgeblendete Sender wieder zeigen" to { pick(d, h.mapNotNull { d.byKey[it] }) })
         if (g != null && Core.sorted(s, gid)) r.add("Reihenfolge vom Server wiederherstellen" to { Core.resetSort(s, gid); again(c.key) })
         if (!own()) r.add("Zum Verschieben bitte ein Bouquet öffnen" to { openGroups() })
@@ -201,7 +214,10 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
         if (own()) { if (c != null && c.key !in m) r.add("Vor „${c.name}“ verschieben" to { Core.moveChannels(d, gid, m, c.key); done("$n verschoben", m.first()) })
             r.add("Ganz nach oben" to { Core.moveChannels(d, gid, m, items.firstOrNull { it.key !in m }?.key); done("$n verschoben", items.first { it.key in m }.key) })
             r.add("Ganz nach unten" to { Core.moveChannels(d, gid, m, null); done("$n verschoben", items.first { it.key in m }.key) }) }
-        if (gid != "*fav") r.add("Markierte ausblenden" to { val nx = items.drop(list.sel).firstOrNull { it.key !in m }?.key; hide(d, m); done("$n ausgeblendet", nx) })
+        if (gid != "*fav") r.add("In anderes Bouquet verschieben" to { val nx = items.drop(list.sel).firstOrNull { it.key !in m }?.key; target(m, false) { done(it, nx) } })
+        r.add("In anderes Bouquet kopieren" to { target(m, true) { done(it, c?.key) } })
+        val ad = Core.added(d, gid); if (m.all { it in ad }) r.add((if (Core.isOwn(gid)) "Aus diesem Bouquet entfernen" else "Zurück ins ursprüngliche Bouquet") to { Core.takeOut(d, m, gid, true); done("$n entfernt", null) })
+        if (gid != "*fav" && !Core.isOwn(gid)) r.add("Markierte ausblenden" to { val nx = items.drop(list.sel).firstOrNull { it.key !in m }?.key; hide(d, m); done("$n ausgeblendet", nx) })
         val f = Core.list("fav", d.server); if (gid != "*fav") r.add("Zu den Favoriten hinzufügen" to { Core.saveList("fav", d.server, (f + m).distinct()); favs = Core.list("fav", d.server).toHashSet(); done("$n zu den Favoriten hinzugefügt", c?.key) })
         else r.add("Aus den Favoriten entfernen" to { Core.saveList("fav", d.server, f.filter { it !in m }); favs = Core.list("fav", d.server).toHashSet(); done("$n aus den Favoriten entfernt", null) })
         r.add("Markierung aufheben" to { cm = null })
@@ -274,7 +290,7 @@ class EpgScreen(a: MainActivity, val c: Channel, private val at: Long = 0) : Scr
         when (k) { K.UP -> list.move(-1, rep); K.DOWN -> list.move(1, rep); K.REW, K.CHUP -> list.page(-1); K.FF, K.CHDN -> list.page(1)
             K.LEFT, K.RED -> day(-1); K.GREEN, K.PLAY -> now(); K.RIGHT, K.YELLOW -> day(1); K.BLUE, K.MENU -> { a.pop(); a.push(MultiEpg(a, null, c)) }
             K.OK -> { val e = ev?.getOrNull(list.sel) ?: return true
-                fun zap() { a.closeAll(); a.zap(c, if (a.playlist.any { it.key == c.key }) a.groupId else c.group) }
+                fun zap() { a.closeAll(); a.zap(c, if (a.playlist.any { it.key == c.key }) a.groupId else Core.data?.let { Core.home(it, c) } ?: c.group) }
                 if (e.live(nowSec())) { if (arch(e)) a.push(Choice(a, e.title, listOf("Von Anfang an", "Live ansehen"), 0) { if (it == 0) { a.closeAll(); a.playArchive(c, e) } else zap() }) else zap() }
                 else if (arch(e)) { a.closeAll(); a.playArchive(c, e) } else if (e.start < nowSec()) a.toast(if (c.archiveDays > 0) "Schon aus dem Archiv gefallen" else "Dieser Sender hat kein Archiv") }
             else -> return false }

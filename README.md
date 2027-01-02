@@ -10,7 +10,7 @@ IPTV-Player für Fire TV Cube, Fire TV Stick und Samsung-Fernseher, zum Bedienen
 
 - **Mehrere Server** (Xtream-Zugang oder M3U-Link), umschaltbar in der Kanalliste
 - **Kanalliste** mit Mini-TV, laufender Sendung, Restzeit und Picons
-- **Bouquets** und einzelne **Sender** verschieben und ausblenden, auch mehrere auf einmal, dazu eigene **Favoriten**
+- **Bouquets** und einzelne **Sender** verschieben und ausblenden, auch mehrere auf einmal, dazu eigene **Favoriten** und **eigene Bouquets**
 - **EPG** je Sender und als Multi-EPG
 - **Archiv**, wenn der Anbieter es unterstützt
 - **Filme und Serien** mit Cover, Suche und Weiterschauen
@@ -74,6 +74,8 @@ Weitere Server: **☰ → Server verwalten**.
 
 **Sender ordnen:** ☰ → „Sender verschieben, markieren, ausblenden“. Das geht in jedem Bouquet und in den Favoriten. Die Programmnummern richten sich nach deiner Reihenfolge, neue Sender kommen ans Ende.
 
+**Eigene Bouquets:** In der Bouquet-Spalte ☰ → „Neues Bouquet anlegen“. Sender kommen über „In anderes Bouquet kopieren“ oder „… verschieben“ hinein, einzeln oder mehrere markiert. Die Bouquets vom Anbieter kannst du danach ausblenden, deine eigenen Sender bleiben sichtbar. Verschobene Sender lassen sich jederzeit zurücklegen.
+
 Bei den Bouquets markiert **⏯** mehrere (gedrückt halten markiert fortlaufend), **☰** öffnet dann das Menü zum Ausblenden und Verschieben. Unten am Bildschirm steht immer, welche Taste was macht.
 
 ### Im Archiv und bei Filmen
@@ -113,7 +115,7 @@ Die Datei heißt `StreamView-Samsung.wgt` und liegt bei den [Releases](https://g
 3. **Developer Mode** einschalten, die IP-Adresse des PCs eintragen und den Fernseher neu starten.
 4. In Apps2Samsung den Fernseher und dann die `.wgt`-Datei auswählen und installieren. Je nach Modell ist einmal eine Anmeldung mit einem Samsung-Konto nötig.
 
-**Kann:** Xtream-Zugang, mehrere Server, Bouquets, Favoriten, Sender verschieben und ausblenden, Mini-TV, EPG je Sender, Filme und Serien mit Weiterschauen.
+**Kann:** Xtream-Zugang, mehrere Server, Bouquets, eigene Bouquets, Favoriten, Sender verschieben und ausblenden, Mini-TV, EPG je Sender, Filme und Serien mit Weiterschauen.
 
 **Kann noch nicht:** M3U-Listen, Archiv, Multi-EPG, Ausweichquelle, Suche über alles, Sichern und Übertragen.
 

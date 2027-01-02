@@ -11,8 +11,8 @@ android {
         applicationId = "de.pepesus.streamview"
         minSdk = 22
         targetSdk = 34
-        versionCode = (project.findProperty("vc") as String?)?.toInt() ?: 7
-        versionName = (project.findProperty("vn") as String?) ?: "0.7.0"
+        versionCode = (project.findProperty("vc") as String?)?.toInt() ?: 8
+        versionName = (project.findProperty("vn") as String?) ?: "0.8.0"
         buildConfigField("String", "UPDATE_URL", "\"${project.findProperty("upd") ?: "https://api.github.com/repos/PepeSus123/streamview/releases/latest"}\"")
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
