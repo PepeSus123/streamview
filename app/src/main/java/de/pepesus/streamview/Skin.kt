@@ -10,6 +10,9 @@ import java.util.*
 
 /** Farben und Zeichenhilfen. Alle Masse in 1280x720 wie bei den Enigma2-Skins. */
 object Skin {
+    /** Fire TV hat immer eine Menue-Taste; bei anderen Geraeten gilt sie als vorhanden, sobald sie einmal gedrueckt wurde. */
+    var menuKey = true
+    val menuName get() = if (menuKey) "☰" else "OK lang"
     const val WHITE = Color.WHITE
     const val KEYRED = 0xFFE02020.toInt(); const val KEYGREEN = 0xFF20C020.toInt(); const val KEYYELLOW = 0xFFE8D800.toInt(); const val KEYBLUE = 0xFF2070F0.toInt()
     const val GREY = 0xFFA0A0A0.toInt(); const val PRIME = 0xFF70AD11.toInt(); const val BORDER = 0xFF3F3F3F.toInt()
@@ -22,7 +25,7 @@ object Skin {
     var accent = 0; var sel = 0; var bar = 0; var alpha = 205; var fade = false
     lateinit var regular: Typeface; lateinit var bold: Typeface
 
-    fun load() {
+    fun load() { menuKey = android.os.Build.MANUFACTURER.equals("Amazon", true) || Core.on("menukey", false);
         accent = accents[Core.str("accent")] ?: accents.values.first(); sel = selections[Core.str("sel")] ?: selections.values.first()
         bar = bars[Core.str("bar")] ?: bars.values.first(); alpha = transs[Core.str("trans")] ?: 205
         prog = progs[Core.str("prog")] ?: progs.values.first()
@@ -107,7 +110,9 @@ class G {
         }
     }
     /** Tastenhinweise unten. Tasten: < > = Pfeile, R P F M = Zurueckspulen, Pause, Vorspulen, Menue, sonst Text. */
-    fun hints(vararg l: Pair<String, String>) {
+    fun hints(vararg l0: Pair<String, String>) {
+        // Fernbedienung ohne Menue-Taste: statt des Symbols "OK lang" anzeigen
+        val l = if (Skin.menuKey) l0.toList() else l0.map { if (it.first == "M") "OK lang" to it.second else it }
         var x = 42f; val col = 0xFFD8D8D8.toInt()
         for ((k, s) in l) { if (s.isEmpty()) continue
             val gi = "RPFM".indexOf(k); val w = if (k == "<" || k == ">") 26f else if (gi >= 0 && k.length == 1) 32f else width(k, 15f) + 14

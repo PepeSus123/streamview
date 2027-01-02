@@ -249,6 +249,7 @@ class MainActivity : Activity() {
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val k = map(e.keyCode) ?: return super.dispatchKeyEvent(e)
         val long = when (k) { K.OK -> K.OKLONG; K.BACK -> K.BACKLONG; else -> null }
+        if (k == K.MENU && !Skin.menuKey) { Skin.menuKey = true; Core.set("menukey", true) }
         if (e.action == KeyEvent.ACTION_DOWN) {
             if (long == null) { if (k == K.DIGIT) { if (e.repeatCount == 0) digit(e.keyCode - KeyEvent.KEYCODE_0) } else handle(k, e.repeatCount > 0) }
             else if (e.repeatCount == 0) { downAt = e.eventTime; longDone = false; pressed = k }
@@ -257,6 +258,11 @@ class MainActivity : Activity() {
         return true
     }
     private var pressed: K? = null
+    // --- Antwort auf Berechtigungen und fremde Dialoge
+    private var answer: ((Int, android.content.Intent?) -> Unit)? = null
+    fun ask(go: () -> Unit, done: (Int, android.content.Intent?) -> Unit) { answer = done; try { go() } catch (e: RuntimeException) { answer = null; throw e } }
+    @Deprecated("Deprecated in Java") override fun onActivityResult(r: Int, code: Int, d: android.content.Intent?) { @Suppress("DEPRECATION") super.onActivityResult(r, code, d); if (r == 7) { val f = answer; answer = null; stage.post { f?.invoke(code, d); draw() } } }
+    override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) { super.onRequestPermissionsResult(r, p, g); if (r == 7) { val f = answer; answer = null; stage.post { f?.invoke(0, null); draw() } } }
 
     fun handle(k0: K, rep: Boolean) {
         val top = stack.lastOrNull()
@@ -282,7 +288,7 @@ class MainActivity : Activity() {
             K.REW, K.RED -> if (!rep && c != null) push(EpgScreen(this, c))
             K.FF, K.GUIDE -> if (!rep) push(MultiEpg(this))
             K.GREEN -> tracks(); K.YELLOW -> if (c != null) push(EpgScreen(this, c)); K.BLUE -> openMovies(false)
-            K.BACK -> if (digits.isNotEmpty()) digits = "" else if (barVisible) barUntil = 0 else confirm("StreamView beenden?") { finish() }
+            K.BACK -> if (digits.isNotEmpty()) digits = "" else if (barVisible) barUntil = 0 else push(Choice(this, "StreamView", listOf("Beenden", "Hauptmenü", "Weiter fernsehen"), 0) { if (it == 0) finish() else if (it == 1) push(MainMenu(this)) })
             K.BACKLONG -> recall()
             else -> {}
         }
@@ -330,7 +336,7 @@ class MainActivity : Activity() {
     private var resumePos = 0L
     override fun onStop() { super.onStop(); if (mode == Mode.VOD) { saveVod(true); resumePos = player.position }; if (mode == Mode.ARCHIVE) resumePos = archPos; stage.removeCallbacks(startLive); player.release(); stack.forEach { it.hidden() }; stopped = true }
     private var stopped = false
-    override fun onStart() { super.onStart(); if (!stopped) return; stopped = false; stack.lastOrNull()?.shown(); stage.postDelayed({ if (!isFinishing && !stopped) Updater.check(this, true) }, 8000)
+    override fun onStart() { super.onStart(); if (!stopped) return; stopped = false; stack.lastOrNull()?.shown(); stage.postDelayed({ if (!isFinishing && !stopped) { Core.autoRefresh(); Updater.check(this, true) } }, 8000)
         when (mode) { Mode.LIVE -> if (channel != null) startLive.run(); Mode.VOD -> vod?.let { player.play(it.url, false, Core.data?.server?.ua ?: "", resumePos) }; Mode.ARCHIVE -> if (archEvent != null) playArchive(channel!!, archEvent!!, resumePos) } }
     override fun onDestroy() { stage.removeCallbacks(tick); Core.onRedraw = {}; Core.onData = {}; MovieScreen.last = null; player.release(); super.onDestroy() }
 }

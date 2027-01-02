@@ -87,7 +87,7 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
                 if (f == F.GROUP) { val q = groups[i]; val w = g.width("${counts[i]}", 17f); val mk = q.first in marks; if (mk && !sel) g.rect(col.x, y, col.w, 35f, 0xFF5A3C00.toInt()); if (mk) g.check(col.x + 6, y + 8, true)
                     val o = if (mk) 24f else 0f; g.text("${counts[i]}", col.x, y, col.w - 8, 35f, 17f, if (sel) Skin.WHITE else Skin.GREY, G.A.R); g.text(q.second, col.x + 10 + o, y, col.w - w - 28 - o, 35f, 22f, if (q.first == a.groupId && !sel) Skin.PRIME else if (q.first.startsWith("*") && !sel) Skin.accent else Skin.WHITE) }
                 else { val q = Core.servers[i]; g.text(q.name, col.x + 10, y, col.w - 18, 35f, 22f, if (q === s && !sel) Skin.PRIME else Skin.WHITE) } } }
-        if (items.isEmpty()) g.para(if (d == null) Core.status.ifBlank { "Kein Server geladen" } else if (gid == "*fav") "Noch keine Favoriten.\nIn der Kanalliste fügt die Pause-Taste einen Sender hinzu." else if (Core.isOwn(gid)) "Noch leer.\nIn einem anderen Bouquet: ☰ → Sender verschieben, markieren, ausblenden → In anderes Bouquet kopieren." else "Keine Sender", list.x + 10, 200f, list.w - 20, 120f, 21f, Skin.GREY, true)
+        if (items.isEmpty()) g.para(if (d == null) Core.status.ifBlank { "Kein Server geladen" } else if (gid == "*fav") "Noch keine Favoriten.\nIn der Kanalliste fügt die Pause-Taste einen Sender hinzu." else if (Core.isOwn(gid)) "Noch leer.\nIn einem anderen Bouquet: ${Skin.menuName} → Sender verschieben, markieren, ausblenden → In anderes Bouquet kopieren." else "Keine Sender", list.x + 10, 200f, list.w - 20, 120f, 21f, Skin.GREY, true)
         val pic = Core.on("picons", true); val pr = Core.on("listprogress", true); val nw = maxOf(34f, g.width("${items.size}", 22f)); val cur = a.channel?.key
         list.draw(g) { i, y, sel0 -> val c = items[i]; val sel = sel0 && !open; val e = if (s != null) Core.epg.now(s, c) else null
             if (sel0 && open) { g.rect(list.x, y, list.w, 35f, 0xFF000000.toInt()); g.frame(list.x, y, list.w, 35f, 1f, 0xFF606060.toInt()) }
@@ -109,7 +109,7 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
             cm != null -> g.hints("OK" to "Markieren", "P" to "halten: mehrere", "M" to if (cm!!.isEmpty()) "" else "${cm!!.size} markiert: verschieben, ausblenden", "R" to " ", "F" to "Seite", "Zurück" to "Beenden")
             f == F.CH -> g.hints("<" to "Bouquets", ">" to "EPG", "OK" to "Umschalten", "P" to if (items.getOrNull(list.sel)?.key in favs) "Favorit entfernen" else "Favorit", "M" to "Menü, verschieben", "R" to " ", "F" to "Seite")
             gmove -> g.hints("Hoch/Runter" to "Verschieben", "R" to " ", "F" to "Seitenweise", "OK" to "Fertig")
-            f == F.GROUP && marks.isNotEmpty() -> g.hints("P" to "Markieren (halten: mehrere)", "M" to "${marks.size} markiert: ausblenden, verschieben", "Zurück" to "Aufheben")
+            f == F.GROUP && marks.isNotEmpty() -> g.hints((if (Skin.menuKey) "P" else "OK") to "Markieren" + (if (Skin.menuKey) " (halten: mehrere)" else ""), "M" to "${marks.size} markiert: ausblenden, verschieben", "Zurück" to "Aufheben")
             f == F.GROUP -> g.hints("<" to "Server", ">" to "Senderliste", "OK" to "Öffnen", "P" to "Markieren", "M" to "Verschieben, ausblenden")
             else -> g.hints(">" to "Bouquets", "OK" to "Server aktivieren", "M" to "Verwalten") }
     }
@@ -155,7 +155,7 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
             K.PLAY -> if (f == F.GROUP) { val id = groups[col.sel].first
                 if (id.startsWith("*")) { if (!rep) a.toast("Favoriten und Alle Sender stehen immer oben") } else { if (rep) marks.add(id) else if (!marks.remove(id)) marks.add(id) }
                 if (col.sel < col.size - 1) { col.move(1, true); load(groups[col.sel].first) } }
-            K.OK -> if (f == F.GROUP) f = F.CH else Core.servers.getOrNull(col.sel)?.let { q -> if (q === d?.server) openGroups() else { items = emptyList(); list.size = 0; title = q.name; a.startServer(q) { load(a.groupId); favs = Core.list("fav", q).toHashSet(); openGroups() } } }
+            K.OK -> if (f == F.GROUP && marks.isNotEmpty() && !Skin.menuKey) return key(K.PLAY, false) else if (f == F.GROUP) f = F.CH else Core.servers.getOrNull(col.sel)?.let { q -> if (q === d?.server) openGroups() else { items = emptyList(); list.size = 0; title = q.name; a.startServer(q) { load(a.groupId); favs = Core.list("fav", q).toHashSet(); openGroups() } } }
             K.MENU, K.OKLONG -> if (f == F.SERVER) a.push(ServerScreen(a)) else hideMenu()
             else -> return false
         }
@@ -186,6 +186,7 @@ class ChannelScreen(a: MainActivity) : Screen(a) {
         r.add("Neues Bouquet anlegen" to { a.input("Name des neuen Bouquets", "") { if (it.isNotBlank()) { val id = Core.newGroup(d, it); openGroups(); fresh(maxOf(0, groups.indexOfFirst { g -> g.first == id })) } } })
         if (Core.anyMoved(d)) r.add("Alle verschobenen Sender zurücklegen" to { Core.resetPlaces(d); fresh(col.sel); a.playlist = a.groupItems(a.groupId); a.toast("Alle Sender stehen wieder in ihrem ursprünglichen Bouquet") })
         if (Core.list("order", s).isNotEmpty()) r.add("Reihenfolge vom Server wiederherstellen" to { Core.saveList("order", s, emptyList()); fresh(0) })
+        if (!Skin.menuKey && !q.first.startsWith("*")) r.add("Mehrere Bouquets markieren" to { key(K.PLAY, false) })
         a.push(Choice(a, q.second, r.map { it.first }, 0) { r[it].second() }) }
     private fun own() = gid == "*fav" || (!gid.startsWith("*") && !gid.startsWith("?"))
     private fun hide(d: ServerData, l: Collection<String>) = Core.saveList("chide", d.server, (Core.list("chide", d.server) + l).distinct())
@@ -252,7 +253,7 @@ class DetailScreen(a: MainActivity) : Screen(a) {
     }
     override fun key(k: K, rep: Boolean): Boolean {
         when (k) { K.UP -> off = maxOf(0f, off - 60); K.DOWN -> off = minOf(900f, off + 60)
-            K.OK, K.OKLONG, K.INFO -> a.pop(); K.GREEN, K.PLAY -> { a.pop(); a.tracks() }
+            K.OK, K.INFO -> a.pop(); K.OKLONG -> { a.pop(); if (!Skin.menuKey) { if (a.mode == Mode.VOD) a.tracks() else a.push(MainMenu(a)) } }; K.GREEN, K.PLAY -> { a.pop(); a.tracks() }
             K.RED, K.REW -> if (a.mode != Mode.VOD) { a.pop(); a.push(EpgScreen(a, a.channel!!)) }; K.YELLOW, K.FF -> if (a.mode != Mode.VOD) { a.pop(); a.push(MultiEpg(a)) }; K.BLUE, K.MENU -> { a.pop(); a.push(MainMenu(a)) }
             else -> return false }
         return true
@@ -288,7 +289,7 @@ class EpgScreen(a: MainActivity, val c: Channel, private val at: Long = 0) : Scr
     override fun key(k: K, rep: Boolean): Boolean {
         moved = true
         when (k) { K.UP -> list.move(-1, rep); K.DOWN -> list.move(1, rep); K.REW, K.CHUP -> list.page(-1); K.FF, K.CHDN -> list.page(1)
-            K.LEFT, K.RED -> day(-1); K.GREEN, K.PLAY -> now(); K.RIGHT, K.YELLOW -> day(1); K.BLUE, K.MENU -> { a.pop(); a.push(MultiEpg(a, null, c)) }
+            K.LEFT, K.RED -> day(-1); K.GREEN, K.PLAY -> now(); K.RIGHT, K.YELLOW -> day(1); K.BLUE, K.MENU, K.OKLONG -> { a.pop(); a.push(MultiEpg(a, null, c)) }
             K.OK -> { val e = ev?.getOrNull(list.sel) ?: return true
                 fun zap() { a.closeAll(); a.zap(c, if (a.playlist.any { it.key == c.key }) a.groupId else Core.data?.let { Core.home(it, c) } ?: c.group) }
                 if (e.live(nowSec())) { if (arch(e)) a.push(Choice(a, e.title, listOf("Von Anfang an", "Live ansehen"), 0) { if (it == 0) { a.closeAll(); a.playArchive(c, e) } else zap() }) else zap() }

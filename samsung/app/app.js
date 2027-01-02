@@ -1,7 +1,7 @@
 /* StreamView by PepeSus fuer Samsung (Tizen). Bewusst nur ES5, damit es auch auf Geraeten von 2017 laeuft. */
 (function () {
 'use strict';
-var VERSION = '0.8.0';
+var VERSION = '0.9.0';
 var WHITE = '#fff', ACC = '#f5871f', GREY = '#a0a0a0', PRIME = '#70ad11', SEL = '#0050ef', PROG = '#c3461b';
 function $(i) { return document.getElementById(i); }
 function now() { return Date.now() / 1000; }
@@ -14,6 +14,7 @@ var MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'Aug
 var logs = [];
 function log(s) {
     s = String(s); store.servers.forEach(function (q) { [q.user, q.pass, encodeURIComponent(q.user), encodeURIComponent(q.pass)].forEach(function (z) { if (z && z.length > 2) s = s.split(z).join('***'); }); try { s = s.split(q.url.replace(/^https?:\/\//, '')).join('SERVER'); } catch (e) {} });
+    s = s.replace(/https?:\/\/[^\s]+/g, 'ADRESSE');
     logs.push(clock(now()) + ':' + pad(new Date().getSeconds()) + '  ' + s); if (logs.length > 200) logs.shift();
 }
 
@@ -26,17 +27,33 @@ window.onerror = function (m, f, l) { log('FEHLER ' + m + ' Zeile ' + l); };
 function server() { return store.servers[store.active]; }
 
 // --- Netz
-function getJson(url, ok, bad, ms) {
+function getJson(url, ok, bad, ms) { getText(url, function (t) { var j; try { j = JSON.parse(t); } catch (e) { bad('Server liefert keine gültigen Daten'); return; } ok(j); }, bad, ms); }
+function getText(url, ok, bad, ms) {
     var x = new XMLHttpRequest(), done = false;
     function end(f, v) { if (!done) { done = true; f(v); } }
     try { x.open('GET', url, true); } catch (e) { bad('Adresse ungültig'); return; }
     x.timeout = ms || 30000;
-    x.onload = function () { var j; if (x.status !== 200) { end(bad, 'Server antwortet mit Fehler ' + x.status); return; }
-        try { j = JSON.parse(x.responseText); } catch (e) { end(bad, 'Server liefert keine gültigen Daten'); return; } end(ok, j); };
+    x.onload = function () { if (x.status !== 200) { end(bad, 'Server antwortet mit Fehler ' + x.status); return; } end(ok, x.responseText || ''); };
     x.onerror = function () { end(bad, 'Server nicht erreichbar'); }; x.ontimeout = function () { end(bad, 'Server antwortet nicht'); };
     try { x.send(); } catch (e) { end(bad, 'Server nicht erreichbar'); }
 }
 function api(s, a, ok, bad, ms) { getJson(s.url + '/player_api.php?username=' + encodeURIComponent(s.user) + '&password=' + encodeURIComponent(s.pass) + (a ? '&action=' + a : ''), ok, bad, ms); }
+// --- M3U-Listen: Sender, Filme und Serien aus einer Datei vom Server
+function hash(t) { var h = 0, i; for (i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+function parseM3u(t) { var R = { all: [], groups: [], vod: [], series: [], epg: '' }, by = {}, ids = {}, shows = {}, info = null, grp = '', ua = '', pos = 0, e, l, a, q, k, name, g, u, m, v, sh, x;
+    function attrs(z) { var o = {}, r = /([A-Za-z0-9_-]+)="([^"]*)"/g, n; while ((n = r.exec(z))) o[n[1].toLowerCase()] = n[2]; return o; }
+    if (t.substr(0, 2000).toUpperCase().indexOf('#EXT') < 0) return null;
+    while (pos < t.length) { e = t.indexOf('\n', pos); if (e < 0) e = t.length; l = t.substring(pos, e).trim(); pos = e + 1; if (!l) continue;
+        if (l.charAt(0) === '#') { u = l.substr(0, 8).toUpperCase(); if (u === '#EXTINF:') { info = l; grp = ''; } else if (u === '#EXTGRP:') grp = l.substr(8).trim(); else if (u.substr(0, 7) === '#EXTM3U') { a = attrs(l); R.epg = (a['url-tvg'] || a['x-tvg-url'] || a['tvg-url'] || '').split(',')[0].trim(); } continue; }
+        if (!info || !/^[a-z]+:/i.test(l)) { info = null; continue; } a = attrs(info); q = false; x = -1; for (k = 0; k < info.length; k++) { m = info.charAt(k); if (m === '"') q = !q; else if (m === ',' && !q) { x = k; break; } } name = ((x >= 0 ? info.substr(x + 1).trim() : '') || a['tvg-name'] || '?'); info = null;
+        g = a['group-title'] || grp || 'Ohne Bouquet'; u = l.split('|')[0].trim();
+        if (/\/(movie|series)\//.test(u) || /\.(mp4|mkv|avi|mov|m4v|wmv|flv|mpg|mpeg)(\?.*)?$/i.test(u)) { m = /[Ss](\d{1,2})\s*[Ee](\d{1,3})/.exec(name); k = hash(name + '\u0001' + g); x = (/\.([a-z0-9]{2,4})(\?.*)?$/i.exec(u) || [])[1] || 'mp4';
+            v = { key: 'u' + k, id: k, title: name, label: '', cover: a['tvg-logo'] || '', cat: g, ext: x, url: u, rate: 0, added: R.vod.length, series: false, full: true };
+            if (m) { sh = name.substr(0, m.index).replace(/[\s\-–:|.]+$/, '') || g; v.series = true; v.label = 'S' + pad(+m[1]) + 'E' + pad(+m[2]); v.title = name.substr(m.index + m[0].length).replace(/^[\s\-–:|.]+/, '') || v.label; v.show = sh; v.o = +m[1] * 10000 + +m[2]; k = sh + '\u0001' + g; if (!shows[k]) { shows[k] = { id: hash(k), title: sh, label: '', cover: v.cover, cat: g, plot: '', info: '', rate: 0, added: R.series.length, folder: true, eps: [] }; R.series.push(shows[k]); } shows[k].eps.push(v); } else R.vod.push(v); continue; }
+        k = 'u' + hash(name + '\u0001' + g); while (ids[k]) k += '_'; ids[k] = 1; if (!by[g]) { by[g] = { id: g, name: g, items: [] }; R.groups.push(by[g]); }
+        v = { id: k, name: name, logo: a['tvg-logo'] || '', cat: g, url: u, tvg: (a['tvg-id'] || '').toLowerCase() }; by[g].items.push(v); R.all.push(v); }
+    R.series.forEach(function (z) { z.eps.sort(function (c, d) { return c.o - d.o; }); z.info = z.eps.length + (z.eps.length === 1 ? ' Folge' : ' Folgen'); }); return R; }
+function isM3u(s) { return !!(s && s.type === 'm3u'); }
 function arr(v) { if (!v) return []; if (Array.isArray(v)) return v; if (typeof v !== 'object') return []; return Object.keys(v).map(function (k) { return v[k]; }).filter(function (q) { return q && typeof q === 'object'; }); }
 
 // --- Senderdaten
@@ -51,9 +68,14 @@ function loadServer(cb) {
         var all = []; chans.forEach(function (c) { if (c.stream_id == null) return;
             var q = { id: String(c.stream_id), name: String(c.name || '?').trim(), logo: c.stream_icon || '', cat: String(c.category_id) }; all.push(q);
             if (!by[q.cat]) { by[q.cat] = { id: q.cat, name: 'Ohne Bouquet', items: [] }; g.push(by[q.cat]); } by[q.cat].items.push(q); });
-        data = { groups: g.filter(function (q) { return q.items.length; }), all: all, byId: {} }; all.forEach(function (q) { data.byId[q.id] = q; }); placed = null; repair(); remember(); save();
+        done(g.filter(function (q) { return q.items.length; }), all, null);
+    }
+    function done(g, all, m3u) {
+        data = { groups: g, all: all, byId: {}, m3u: m3u }; all.forEach(function (q) { data.byId[q.id] = q; }); placed = null; repair(); remember(); save();
         status = ''; log(all.length + ' Sender in ' + data.groups.length + ' Bouquets, ' + (Date.now() - t0) + ' ms'); redraw(); if (cb) cb(null);
     }
+    if (isM3u(s)) { getText(s.url, function (t) { var r; if (no !== loadNo) return; r = parseM3u(t); if (!r) { fail('Unter der Adresse liegt keine M3U-Liste'); return; } if (!r.all.length && !r.vod.length && !r.series.length) { fail('Die Liste enthält keine Sender'); return; }
+            done(r.groups, r.all, r); }, fail, 120000); return; }
     api(s, '', function (r) { var u = r && r.user_info; if (no !== loadNo) return;
         if (!u || String(u.auth) === '0') { fail('Benutzername oder Passwort falsch'); return; }
         if (u.status && u.status !== 'Active') { fail('Zugang ist nicht aktiv (' + u.status + ')'); return; }
@@ -130,7 +152,7 @@ var epg = {}, wait = [], busy = 0;
 function b64(s) { try { return decodeURIComponent(escape(atob(s || ''))); } catch (e) { try { return atob(s || ''); } catch (f) { return s || ''; } } }
 function events(r) { return arr(r && r.epg_listings).map(function (e) { return { a: +e.start_timestamp, b: +e.stop_timestamp, t: b64(e.title).trim() || 'Ohne Titel', d: b64(e.description).trim() }; }).filter(function (e) { return e.b > e.a; }).sort(function (x, y) { return x.a - y.a; }); }
 function fresh(q) { var t = now(); return q && (q.busy || (t - q.at < (q.l.length ? 1800 : 900) && (!q.l.length || q.l[q.l.length - 1].b > t))); }
-function need(c) { if (!c || fresh(epg[c.id])) return; if (wait.indexOf(c) < 0) wait.push(c); pump(); }
+function need(c) { if (c && isM3u(server())) { if (!epg[c.id]) epg[c.id] = { l: [], at: now() }; return; } if (!c || fresh(epg[c.id])) return; if (wait.indexOf(c) < 0) wait.push(c); pump(); }
 function pump() { var no = loadNo;
     while (busy < 3 && wait.length) { (function (c) { if (fresh(epg[c.id])) return; busy++; epg[c.id] = { l: epg[c.id] ? epg[c.id].l : [], at: now(), busy: true, first: !epg[c.id] };
         function end(l) { busy--; if (no === loadNo) { epg[c.id] = { l: l, at: now() }; redraw(); } pump(); }
@@ -201,12 +223,12 @@ var player = (function () {
     function fail(why) { log('Player: ' + why + ' (' + (vod ? 'Video' : fmt()) + ', Versuch ' + (tries + 1) + ')'); close(); tries++;
         if (tries < (vod ? 2 : 4)) { P.state = 'Neuer Versuch …'; retry = setTimeout(start, 600 + tries * 700); } else { P.state = vod ? 'Video lässt sich nicht abspielen' : 'Sender liefert kein Bild'; app.bar(true); } redraw(); }
     // ts schaltet schneller um. m3u8 merkt sich die App nur fuer den Sender, der es braucht, und nur eine Woche
-    function fmt() { var q = server(), m = q.m3 || {}, a = (ch && m[ch.id] > now() - 7 * 86400) || (!q.tsok && Object.keys(m).length > 2) ? 'm3u8' : 'ts'; return tries % 2 ? (a === 'ts' ? 'm3u8' : 'ts') : a; }
+    function fmt() { if (isM3u(server())) return 'M3U'; var q = server(), m = q.m3 || {}, a = (ch && m[ch.id] > now() - 7 * 86400) || (!q.tsok && Object.keys(m).length > 2) ? 'm3u8' : 'ts'; return tries % 2 ? (a === 'ts' ? 'm3u8' : 'ts') : a; }
     function start() { var s = server(), my = ++no, f = fmt(), ok = false; close(); P.info = []; P.paused = false; P.seeking = false; if (!ch && !vod) return;
         if (!av) { P.state = 'Kein Samsung-Player vorhanden'; redraw(); return; }
-        url = s.url + (vod ? vod.series ? '/series/' : '/movie/' : '/live/') + encodeURIComponent(s.user) + '/' + encodeURIComponent(s.pass) + '/' + (vod ? vod.id + '.' + vod.ext : ch.id + '.' + f); P.state = 'Lädt …'; began = Date.now(); log('Öffne ' + (vod ? 'Video' : ch.name) + ' als ' + (vod ? vod.ext + (P.pos ? ' ab ' + dur(P.pos) : '') : f));
+        url = isM3u(s) ? (vod || ch).url || '' : s.url + (vod ? vod.series ? '/series/' : '/movie/' : '/live/') + encodeURIComponent(s.user) + '/' + encodeURIComponent(s.pass) + '/' + (vod ? vod.id + '.' + vod.ext : ch.id + '.' + f); P.state = 'Lädt …'; began = Date.now(); log('Öffne ' + (vod ? 'Video' : ch.name) + ' als ' + (vod ? vod.ext + (P.pos ? ' ab ' + dur(P.pos) : '') : f));
         function mine(fn) { return function (a, b) { if (my === no) fn(a, b); }; }
-        function good() { if (ok) return; ok = true; clearTimeout(dog); P.state = ''; if (!vod) { if (!s.m3) s.m3 = {}; delete s.fmt; if (f === 'm3u8') s.m3[ch.id] = Math.round(now()); else { s.tsok = true; delete s.m3[ch.id]; } save(); } log('Bild nach ' + (Date.now() - began) + ' ms'); if (vod) { try { P.dur = +av.getDuration() || 0; } catch (e) {} } info(); setTimeout(mine(function () { info(); log('Stream: ' + P.info.join(' ')); }), 2500); redraw(); }
+        function good() { if (ok) return; ok = true; clearTimeout(dog); P.state = ''; if (!vod && !isM3u(s)) { if (!s.m3) s.m3 = {}; delete s.fmt; if (f === 'm3u8') s.m3[ch.id] = Math.round(now()); else { s.tsok = true; delete s.m3[ch.id]; } save(); } log('Bild nach ' + (Date.now() - began) + ' ms'); if (vod) { try { P.dur = +av.getDuration() || 0; } catch (e) {} } info(); setTimeout(mine(function () { info(); log('Stream: ' + P.info.join(' ')); }), 2500); redraw(); }
         try {
             av.open(url);
             av.setListener({ onbufferingstart: mine(function () { if (ok) { P.state = 'Puffert …'; redraw(); } }), onbufferingprogress: function () {}, onbufferingcomplete: mine(function () { if (ok) { P.state = ''; redraw(); } }),
@@ -244,7 +266,7 @@ var app = {
     live: function () { app.leave(); if (channel) { player.play(channel); need(channel); } else player.stop(); },
     vodEnd: function () { var q = vod; if (!q) return; player.pos = player.dur || player.pos; savePos(true); if (q.v.series && q.l[q.i + 1]) { app.video(q.l, q.i + 1, 0); app.toast('Nächste Folge: ' + q.l[q.i + 1].label); } else app.vodBack(); },
     vodBack: function () { if (vod) movies.select(vod); app.live(); bar = 0; if (!view) app.push(movies); },
-    zap: function (c, gid) { if (!c) return; app.leave(); if (channel && channel.id !== c.id) prev = { c: channel, g: group }; channel = c; if (gid) { group = gid; playlist = groupItems(gid); } detail = false; player.play(c); need(c); var s = server(); s.last = { c: { id: c.id, name: c.name, logo: c.logo, cat: c.cat }, g: group }; save(); app.bar(); },
+    zap: function (c, gid) { if (!c) return; app.leave(); if (channel && channel.id !== c.id) prev = { c: channel, g: group }; channel = c; if (gid) { group = gid; playlist = groupItems(gid); } detail = false; player.play(c); need(c); var s = server(); s.last = { c: { id: c.id, name: c.name, logo: c.logo, cat: c.cat, url: c.url }, g: group }; save(); app.bar(); },
     step: function (d) { if (!playlist.length || !channel) return; var i = index(channel); i = i < 0 ? 0 : (i + d + playlist.length) % playlist.length; app.zap(playlist[i]); },
     start: function () { var s = server(); app.leave(); player.stop(); channel = null; prev = null; playlist = []; data = null; if (!s) { form.open(null); return; }
         if (s.last) { player.small = !!(view && view.pig && !mini().off); group = s.last.g; channel = s.last.c; player.play(channel); app.bar(); }
@@ -261,7 +283,7 @@ function dur(ms) { var q = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(q 
 function poss() { var s = server(); return s.pos || (s.pos = {}); }
 function resume(v) { return v.key ? poss()[v.key] : null; }
 function savePos(end) { var v = vod && vod.v, p = player.pos, d = player.dur, m = poss(), k; if (!v || (!end && p < 30000)) return;
-    m[v.key] = [end || (d && p > d * .95) ? -1 : Math.round(p), Math.round(d), Math.round(now()), { id: v.id, key: v.key, title: v.title, label: v.label, cover: v.cover, ext: v.ext, series: v.series, show: v.show }];
+    m[v.key] = [end || (d && p > d * .95) ? -1 : Math.round(p), Math.round(d), Math.round(now()), { id: v.id, key: v.key, title: v.title, label: v.label, cover: v.cover, ext: v.ext, series: v.series, show: v.show, url: v.url }];
     k = Object.keys(m); if (k.length > 300) { k.sort(function (a, b) { return m[a][2] - m[b][2]; }); k.slice(0, k.length - 300).forEach(function (q) { delete m[q]; }); } save(); }
 function seekBy(sec) { if (!player.ready()) return; var f = seekAt >= 0 ? seekAt : player.pos; seekN++; if (Math.abs(sec) < 60 && seekN > 6) sec *= seekN > 18 ? 6 : 3; seekAt = Math.max(0, f + sec * 1000); if (player.dur) seekAt = Math.min(seekAt, Math.max(0, player.dur - 5000)); app.bar();
     clearTimeout(seekNo); seekNo = setTimeout(function () { var q = seekAt; seekAt = -1; seekN = 0; if (vod && q >= 0) player.seek(q); }, 700); }
@@ -278,7 +300,7 @@ function infobar() { var c = channel, t = now(), d = new Date(), a = clock(t), w
     n = index(c) + 1; text((n ? n + '  ' : '') + c.name, 273, 582, 500, 30, 22, ACC, 'L', true); text(player.paused ? 'PAUSE' : player.state && player.state !== 'aus' ? player.state : '', 780, 582, 239, 30, 18, ACC, 'R');
     l = near(c); e = live(l); n = l && l.filter(function (v) { return v.a >= (e ? e.b : t); })[0]; progress(273, 658, 746, e ? part(e) : 0);
     function row(v, y, col, r) { text(clock(v.a), 273, y, 62, 38, 21, col); text('bis', 335, y, 34, 38, 18, col === WHITE ? ACC : WHITE, 'C'); text(clock(v.b), 374, y, 62, 38, 21, col); text(v.t, 446, y, 462, 38, 28, col); text(r, 914, y, 105, 38, 21, col, 'R'); }
-    if (e) row(e, 614, WHITE, left(e) + ' min'); else text(l ? 'Keine EPG-Daten' : '…', 273, 614, 700, 38, 24, GREY); if (n) row(n, 668, ACC, Math.round((n.b - n.a) / 60) + ' min'); }
+    if (e) row(e, 614, WHITE, left(e) + ' min'); else text(l ? isM3u(server()) ? 'Kein EPG bei M3U-Listen' : 'Keine EPG-Daten' : '…', 273, 614, 700, 38, 24, GREY); if (n) row(n, 668, ACC, Math.round((n.b - n.a) / 60) + ' min'); }
 function details() { if (vod) { rect(0, 0, 1280, 720, 'rgba(0,0,0,.75)'); text(vod.v.title, 40, 50, 1200, 44, 32, WHITE, 'C', true); text(vod.v.info || vod.v.label, 40, 96, 1200, 30, 20, ACC, 'C'); para(vod.v.plot || 'Keine Beschreibung', 90, 145, 1100, 500, 24, WHITE, true); hints([['Zurück', 'Schließen']]); return; }
     var l = near(channel), e = live(l), n = l && l.filter(function (v) { return v.a >= (e ? e.b : now()); })[0]; rect(0, 0, 1280, 720, 'rgba(0,0,0,.75)'); text(channel.name, 40, 14, 1200, 34, 22, GREY, 'C');
     function bl(v, y, h, c) { text(clock(v.a) + ' – ' + clock(v.b) + '   ' + v.t, 40, y, 1200, 42, 29, c, 'C', true); para(v.d || 'Keine Beschreibung', 60, y + 46, 1160, h, 23, c, true); }
@@ -408,16 +430,20 @@ var movies = (function () {
     function top() { return L[L.length - 1]; }
     function open(l) { if (top()) top().sel = b.sel; L.push(l); b.n = (l.cats || l.items).length; b.sel = l.sel || 0; dwell(); redraw(); }
     function back() { no++; busy = false; err = ''; if (L.length < 2) return false; L.pop(); b.n = (top().cats || top().items).length; b.sel = top().sel || 0; dwell(); return true; }
-    function load(a, ok) { var my = ++no; busy = true; err = ''; redraw(); api(server(), a, function (r) { if (my !== no) return; busy = false; ok(r); redraw(); }, function (e) { if (my !== no) return; busy = false; err = e; log('Filme: ' + e); redraw(); }, 120000); }
+    /** Antwortet bei M3U-Listen aus der geladenen Datei, in derselben Form wie der Server */
+    function fromList(a, ok) { var m = data && data.m3u, l = m ? series ? m.series : m.vod : [], c = /category_id=(.*)$/.exec(a), o = {}, r = [], id; if (!data) { err = 'Die Senderliste ist noch nicht geladen'; return; }
+        if (/categories$/.test(a)) { l.forEach(function (v) { if (!o[v.cat]) { o[v.cat] = 1; r.push({ category_id: v.cat, category_name: v.cat }); } }); ok(r); } else if (c) { id = decodeURIComponent(c[1]); ok(l.filter(function (v) { return v.cat === id; })); } else ok(l); }
+    function load(a, ok) { if (isM3u(server())) { no++; busy = false; err = ''; fromList(a, ok); redraw(); return; } var my = ++no; busy = true; err = ''; redraw(); api(server(), a, function (r) { if (my !== no) return; busy = false; ok(r); redraw(); }, function (e) { if (my !== no) return; busy = false; err = e; log('Filme: ' + e); redraw(); }, 120000); }
     function sorted(l) { var m = store.sort == null ? 2 : store.sort; l = l.slice(); if (m === 1) l.sort(function (x, y) { return x.title.toLowerCase() < y.title.toLowerCase() ? -1 : 1; }); else if (m === 2) l.sort(function (x, y) { return y.added - x.added; }); return l; }
     function root() { L = []; b.n = 0; b.sel = 0; load(series ? 'get_series_categories' : 'get_vod_categories', function (r) { var c = [{ id: '*cont', name: 'Weiterschauen' }, { id: '*new', name: series ? 'Zuletzt aktualisiert' : 'Neu hinzugefügt' }, { id: '*all', name: series ? 'Alle Serien' : 'Alle Filme' }].concat(arr(r).map(function (q) { return { id: String(q.category_id), name: S(q.category_name) || '?' }; })); open({ title: '', cats: c }); }); }
-    function items(r) { return arr(r).map(series ? serie : film).filter(function (q) { return q.id; }); }
+    function items(r) { return isM3u(server()) ? r : arr(r).map(series ? serie : film).filter(function (q) { return q.id; }); }
     function catalog(ok) { var k = String(series); if (all[k] && Date.now() - all[k].t < 36e5) { ok(all[k].l); return; } load(series ? 'get_series' : 'get_vod_streams', function (r) { all = {}; all[k] = { t: Date.now(), l: items(r) }; log(all[k].l.length + (series ? ' Serien' : ' Filme')); ok(all[k].l); }); }
     function list2(t, raw, fix) { open({ title: t, raw: raw, items: fix ? raw : sorted(raw), fix: fix }); }
     function openCat(c) { var m; if (c.id === '*cont') { m = poss(); list2(c.name, Object.keys(m).filter(function (k) { return m[k][0] > 0 && !!m[k][3].series === series; }).sort(function (x, y) { return m[y][2] - m[x][2]; }).map(function (k) { return m[k][3]; }), true); }
         else if (c.id === '*new') catalog(function (l) { list2(c.name, l.slice().sort(function (x, y) { return y.added - x.added; }).slice(0, 200), true); }); else if (c.id === '*all') catalog(function (l) { list2(c.name, l); });
         else load((series ? 'get_series' : 'get_vod_streams') + '&category_id=' + encodeURIComponent(c.id), function (r) { list2(c.name, items(r)); }); }
-    function openItem(v) { if (!v.folder) { play(v); return; } load('get_series_info&series_id=' + v.id, function (r) { var e = episodes(r, v), i, k = 0, p; if (!e.length) { err = 'Keine Folgen gefunden'; return; } for (i = 0; i < e.length; i++) { p = resume(e[i]); if (p) k = p[0] < 0 ? Math.min(i + 1, e.length - 1) : i; } open({ title: v.title, items: e, eps: true, fix: true, sel: k }); }); }
+    function openItem(v) { if (!v.folder) { play(v); return; } if (v.eps) { folge(v.eps); return; } load('get_series_info&series_id=' + v.id, function (r) { folge(episodes(r, v)); });
+        function folge(e) { var i, k = 0, p; if (!e.length) { err = 'Keine Folgen gefunden'; return; } for (i = 0; i < e.length; i++) { p = resume(e[i]); if (p) k = p[0] < 0 ? Math.min(i + 1, e.length - 1) : i; } open({ title: v.title, items: e, eps: true, fix: true, sel: k }); } }
     function play(v) { var l = top().items, i = l.indexOf(v), p = resume(v), e = top().eps; top().sel = b.sel; function go(from) { if (e) app.video(l, i, from); else app.video([v], 0, from); } if (p && p[0] > 0) app.push(choice(v.title, [['Fortsetzen bei ' + dur(p[0]), function () { go(p[0]); }], ['Von Anfang an', function () { go(0); }]])); else go(0); }
     function dwell() { touch(); clearTimeout(dwellNo); dwellNo = setTimeout(function () { var l = top(), v = l && !l.cats && l.items[b.sel]; if (v && view === M) M.info(v); }, 500); }
     M.info = function (v) { if (v.folder || v.series || v.full || v.plot) return; v.full = true;
@@ -457,7 +483,7 @@ function epgView(c) { var b = new Box(36, 77, 640, 35, 16), l = null, v = { draw
         var e = l[b.sel], d = new Date(e.a * 1000); para(e.t, 730, 72, 510, 84, 27, ACC); text(DAYS[d.getDay()] + ', ' + clock(e.a) + ' – ' + clock(e.b) + '  (' + Math.round((e.b - e.a) / 60) + ' min)', 730, 160, 510, 30, 19, WHITE); para(e.d || 'Keine Beschreibung', 730, 205, 510, 445, 21, WHITE); hints([['CH', 'Seite'], ['OK', 'Sender einschalten'], ['Zurück', 'Schließen']]); },
     key: function (k, rep) { if (k === 'up') b.move(-1, rep); else if (k === 'down') b.move(1, rep); else if (k === 'chup') b.page(-1); else if (k === 'chdn') b.page(1); else if (k === 'left') app.pop(); else if (k === 'ok') { var p = index(c) >= 0 ? group : list.gid; app.clear(true); app.zap(c, p); } else return k !== 'back'; return true; } };
     function got(e) { l = e; b.n = e.length; b.sel = 0; var t = now(); for (var i = 0; i < e.length; i++) if (e[i].b > t) { b.sel = i; break; } redraw(); }
-    api(server(), 'get_simple_data_table&stream_id=' + c.id, function (r) { var e = events(r), t = now() - 7200; e = e.filter(function (q) { return q.b > t; }); got(e.length ? e : near(c) || []); }, function () { got(near(c) || []); }); return v; }
+    if (isM3u(server())) got([]); else api(server(), 'get_simple_data_table&stream_id=' + c.id, function (r) { var e = events(r), t = now() - 7200; e = e.filter(function (q) { return q.b > t; }); got(e.length ? e : near(c) || []); }, function () { got(near(c) || []); }); return v; }
 
 function device() { var l = ['StreamView ' + VERSION]; try { l.push('Modell ' + window.webapis.productinfo.getRealModel()); } catch (e) { try { l.push('Modell ' + window.webapis.productinfo.getModel()); } catch (f) {} } try { l.push('Firmware ' + window.webapis.productinfo.getFirmware()); } catch (e) {} try { l.push('Tizen ' + window.tizen.systeminfo.getCapability('http://tizen.org/feature/platform.version')); } catch (e) {} l.push(player.has() ? 'AVPlay vorhanden' : 'AVPlay FEHLT'); return l.join('   '); }
 function logView() { var off = 0; return { draw: function () { windowBg('Testprotokoll', false); para(device() + '\n' + navigator.userAgent, 42, 66, 1196, 80, 17, ACC); var n = 20, e = logs.length - off, a = Math.max(0, e - n), i; for (i = a; i < e; i++) text(logs[i], 42, 150 + (i - a) * 25, 1196, 25, 17, /FEHLER|Player:/.test(logs[i]) ? ACC : WHITE); hints([['Zurück', 'Schließen']]); text('Zum Melden diese Seite abfotografieren, Zugangsdaten stehen nicht drin.', 300, 672, 940, 31, 18, GREY, 'R'); },
@@ -465,22 +491,32 @@ function logView() { var off = 0; return { draw: function () { windowBg('Testpro
 
 // --- Eingabe der Serverdaten
 var form = { i: 0, edit: null, typing: false, busy: false,
-    open: function (n) { var s = n == null ? {} : store.servers[n]; form.edit = n; form.i = n == null ? 1 : 1; form.busy = false; $('f0').value = s.name || ''; $('f1').value = s.url || 'http://'; $('f2').value = s.user || ''; $('f3').value = s.pass || ''; $('ftitle').textContent = n == null ? (store.servers.length ? 'Neuer Server' : 'Willkommen bei StreamView') : 'Server bearbeiten'; $('msg').textContent = ''; $('form').style.display = 'block'; form.on = true; form.mark(); },
+    open: function (n) { var s = n == null ? {} : store.servers[n]; form.edit = n; form.i = n == null ? 1 : 1; form.busy = false; $('f0').value = s.name || ''; $('f1').value = s.url || 'http://'; $('f2').value = s.user || ''; $('f3').value = s.pass || ''; $('ftitle').textContent = n == null ? (store.servers.length ? 'Neuer Server' : 'Willkommen bei StreamView') : 'Server bearbeiten'; $('msg').textContent = ''; $('form').style.display = 'block'; form.on = true; form.type(s.type === 'm3u'); },
     close: function () { form.stop(); form.on = false; $('form').style.display = 'none'; redraw(); },
-    mark: function () { for (var j = 0; j < 5; j++) $('f' + j).className = (j === 4 ? 'b' : '') + (j === form.i ? form.typing ? ' e' : ' f' : ''); },
+    /** Reihenfolge auf dem Schirm: Art, Name, Adresse, Benutzer, Passwort, Speichern */
+    go: function (d) { var l = form.m3u ? [5, 0, 1, 4] : [5, 0, 1, 2, 3, 4], i = l.indexOf(form.i); form.i = l[Math.max(0, Math.min(l.length - 1, i + d))]; },
+    type: function (m) { form.m3u = m; $('f5').innerHTML = m ? 'Xtream-Zugang &nbsp;·&nbsp; <b>M3U-Link</b>' : '<b>Xtream-Zugang</b> &nbsp;·&nbsp; M3U-Link'; $('r2').style.display = $('r3').style.display = m ? 'none' : 'block'; $('l1').textContent = m ? 'M3U-Link' : 'Adresse'; form.mark(); },
+    mark: function () { for (var j = 0; j < 6; j++) $('f' + j).className = (j >= 4 ? 'b' : '') + (j === form.i ? form.typing ? ' e' : ' f' : ''); },
     stop: function () { form.typing = false; if (document.activeElement) document.activeElement.blur(); form.mark(); },
     key: function (k, code) {
-        if (form.typing) { if (code === 65376 || code === 13) { form.stop(); if (form.i < 4) form.i++; form.mark(); } else if (code === 65385 || code === 10009) form.stop(); else if (code === 38 || code === 40) { form.stop(); form.i = Math.max(0, Math.min(4, form.i + (code === 38 ? -1 : 1))); form.mark(); } return; }
-        if (k === 'up') form.i = Math.max(0, form.i - 1); else if (k === 'down') form.i = Math.min(4, form.i + 1); else if (k === 'back') { if (store.servers.length) form.close(); else app.exit(); return; }
-        else if (k === 'ok') { if (form.i === 4) { form.save(); return; } var q = $('f' + form.i); form.typing = true; q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch (e) {} } form.mark(); },
-    save: function () { if (form.busy) return; var v = [0, 1, 2, 3].map(function (j) { return $('f' + j).value.trim(); }), m, u = v[1]; function par(n) { m = new RegExp('[?&]' + n + '=([^&#]*)').exec(v[1]); if (!m) return ''; try { return decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { return m[1]; } }
+        if (form.typing) { if (code === 65376 || code === 13) { form.stop(); form.go(1); form.mark(); } else if (code === 65385 || code === 10009) form.stop(); else if (code === 38 || code === 40) { form.stop(); form.go(code === 38 ? -1 : 1); form.mark(); } return; }
+        if (k === 'up') form.go(-1); else if (k === 'down') form.go(1); else if ((k === 'left' || k === 'right') && form.i === 5) form.type(!form.m3u); else if (k === 'back') { if (store.servers.length) form.close(); else app.exit(); return; }
+        else if (k === 'ok') { if (form.i === 5) { form.type(!form.m3u); return; } if (form.i === 4) { form.save(); return; } var q = $('f' + form.i); form.typing = true; q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch (e) {} } form.mark(); },
+    /** Geprueften Server uebernehmen; gleiche Quelle behaelt Favoriten, Bouquets und Reihenfolge */
+    store: function (s, name) { var tag = form.edit, old = tag == null ? null : store.servers[tag], m3 = s.type === 'm3u'; s.name = name || s.url.replace(/^https?:\/\//, '').replace(/[:\/].*$/, '');
+        if (old && (m3 ? old.type === 'm3u' : old.url === s.url && old.user === s.user && old.type !== 'm3u')) Object.keys(old).forEach(function (k) { if (['name', 'url', 'user', 'pass', 'type'].indexOf(k) < 0) s[k] = old[k]; });
+        if (old) { store.servers[tag] = s; store.active = tag; } else { store.servers.push(s); store.active = store.servers.length - 1; } save(); form.close(); app.clear(); app.start(); },
+    saveM3u: function (name, u) { if (!/^https?:\/\//i.test(u)) u = 'http://' + u; if (!/^https?:\/\/[^\/\s]+\/./i.test(u)) { $('msg').textContent = 'Bitte den kompletten M3U-Link eintragen.'; return; } form.busy = true; $('msg').textContent = 'Die Liste wird geladen …';
+        getText(u, function (t) { form.busy = false; if (!form.on) return; var r = parseM3u(t); if (!r) { $('msg').textContent = 'Unter dieser Adresse liegt keine M3U-Liste.'; return; } if (!r.all.length && !r.vod.length && !r.series.length) { $('msg').textContent = 'Die Liste enthält keine Sender.'; return; } form.store({ type: 'm3u', url: u, user: '', pass: '' }, name); },
+            function (e) { form.busy = false; $('msg').textContent = e + '. Adresse und Internetverbindung prüfen.'; }, 120000); },
+    save: function () { if (form.busy) return; if (form.m3u && !/[?&]username=[^&]+.*[?&]password=|[?&]password=[^&]+.*[?&]username=/.test($('f1').value)) { form.saveM3u($('f0').value.trim(), $('f1').value.trim()); return; } var v = [0, 1, 2, 3].map(function (j) { return $('f' + j).value.trim(); }), m, u = v[1]; function par(n) { m = new RegExp('[?&]' + n + '=([^&#]*)').exec(v[1]); if (!m) return ''; try { return decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { return m[1]; } }
         if (par('username')) { v[2] = par('username'); v[3] = par('password'); $('f2').value = v[2]; $('f3').value = v[3]; }
         if (!/^https?:\/\//i.test(u)) u = 'http://' + u; u = u.replace(/[?#].*$/, '').replace(/\/(get|player_api|xmltv)\.php$/i, '').replace(/\/c\/?$/, '').replace(/\/+$/, '');
         if (!/^https?:\/\/[^\/\s]+/i.test(u)) { $('msg').textContent = 'Bitte die Adresse eintragen.'; return; } if (!v[2] || !v[3]) { $('msg').textContent = 'Bitte Benutzername und Passwort eintragen.'; return; }
-        $('f1').value = u; form.busy = true; $('msg').textContent = 'Anmeldung wird geprüft …'; var s = { url: u, user: v[2], pass: v[3] }, tag = form.edit;
+        $('f1').dataset.link = form.m3u ? v[1] : ''; if (!form.m3u) $('f1').value = u; form.busy = true; $('msg').textContent = 'Anmeldung wird geprüft …'; var s = { url: u, user: v[2], pass: v[3] }, link = $('f1').dataset.link || '';
         api(s, '', function (r) { form.busy = false; if (!form.on) return; var q = r && r.user_info; if (!q || String(q.auth) === '0') { $('msg').textContent = 'Benutzername oder Passwort falsch.'; return; } if (q.status && q.status !== 'Active') { $('msg').textContent = 'Der Zugang ist nicht aktiv (' + q.status + ').'; return; }
-            s.name = v[0] || u.replace(/^https?:\/\//, '').replace(/[:\/].*$/, ''); var old = tag == null ? null : store.servers[tag]; if (old) { var same = old.url === s.url && old.user === s.user; if (same) { s.fav = old.fav; s.hide = old.hide; s.last = old.last; s.order = old.order; s.pos = old.pos; s.cord = old.cord; s.chide = old.chide; s.own = old.own; s.cin = old.cin; s.cout = old.cout; s.nm = old.nm; s.gn = old.gn; s.m3 = old.m3; s.tsok = old.tsok; } store.servers[tag] = s; store.active = tag; } else { store.servers.push(s); store.active = store.servers.length - 1; } save(); form.close(); app.clear(); app.start(); },
-            function (e) { form.busy = false; $('msg').textContent = e + '. Adresse und Internetverbindung prüfen.'; }, 20000); } };
+            form.store(s, v[0]); },
+            function (e) { form.busy = false; if (link && form.on) { form.saveM3u(v[0], link); return; } $('msg').textContent = e + '. Adresse und Internetverbindung prüfen.'; }, 20000); } };
 
 // --- Gesamtbild
 function paint() { var i, a; g.clearRect(0, 0, 1280, 720); if (form.on) return;

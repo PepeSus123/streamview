@@ -125,7 +125,9 @@ object Core {
         return if (h < 0) false else if (h == 0L) start || nowSec() - last > 24 * 3600 else nowSec() - last > h * 3600 }
     @Volatile private var lastTry = 0L
     /** Wird im laufenden Betrieb regelmaessig aufgerufen und holt faellige Daten still im Hintergrund. */
-    fun autoRefresh() { val d = data ?: return; if (status.isNotEmpty() || nowSec() - lastTry < 1800) return
+    fun autoRefresh() { val d = data ?: return; if (status.isNotEmpty()) return
+        if (Local.changed(d.server)) { lastTry = nowSec(); activate(d.server, quiet = true) { }; return }
+        if (nowSec() - lastTry < 1800) return
         if (due("evch", d.loaded, false)) { lastTry = nowSec(); activate(d.server, quiet = true) { } }
         else { lastTry = nowSec(); loader.execute { try { refreshEpg(d, false) } catch (e: Exception) { } } } }
     var onData: (Int) -> Unit = {}
@@ -205,7 +207,8 @@ object Core {
             val cats = x.categories("live"); val ch = x.live()
             ServerData.build(s, ch, cats, emptyList(), s.epgUrl.ifBlank { x.xmltv() }, nowSec())
         } else {
-            val r = Net.open(s.url, s.ua, 120000).use { M3u.parse(it) }
+            val sig = if (Local.isLocal(s.url)) Local.stamp(s) else ""
+            val r = (if (Local.isLocal(s.url)) Local.open(s) else Net.open(s.url, s.ua, 120000)).use { M3u.parse(it) }; if (sig.isNotEmpty()) set("fsig.${s.id}", sig)
             ServerData.build(s, r.channels, r.groups, r.vod, s.epgUrl.ifBlank { r.epg }, nowSec())
         }
         if (d.channels.isEmpty() && d.vodM3u.isEmpty()) throw NetException("Die Liste enthält keine Sender.")
@@ -218,7 +221,7 @@ object Core {
         loader.execute {
             val c = if (data?.server === s) data else readCache(s)
             if (c != null) ui.post { if (active === s) { data = c; if (!force) done(null) } }
-            if (c == null || force || quiet || due("evch", c.loaded, true)) {
+            if (c == null || force || quiet || due("evch", c.loaded, true) || Local.changed(s)) {
                 status = "Senderliste wird geladen …"; redraw()
                 try {
                     val d = fetch(s); val neu = merge(c, d); writeCache(d)
@@ -231,7 +234,7 @@ object Core {
     }
 
     // --- Sicherung: alles ausser Zeitstempeln der Update-Suche. Enthaelt Zugangsdaten.
-    fun backup(): String { val o = JSONObject(); for ((k, v) in sp.all) if (k != "updcheck" && k != "updskip" && (v is String || v is Boolean)) o.put(k, v)
+    fun backup(): String { val o = JSONObject(); for ((k, v) in sp.all) if (k != "updcheck" && k != "updskip" && k != "menukey" && !k.startsWith("fsig.") && (v is String || v is Boolean)) o.put(k, v)
         return JSONObject().put("app", "streamview").put("format", 1).put("version", BuildConfig.VERSION_NAME).put("at", nowSec()).put("data", o).toString() }
     class BackupInfo(val text: String, val at: Long, val servers: List<String>)
     fun inspect(t: String): BackupInfo { val o = try { JSONObject(t) } catch (e: Exception) { throw NetException("Das ist keine StreamView-Sicherung.") }
@@ -240,7 +243,7 @@ object Core {
         val a = try { JSONArray(o.getJSONObject("data").optString("servers", "[]")) } catch (e: Exception) { throw NetException("Die Sicherung ist beschädigt.") }
         return BackupInfo(t, o.optLong("at"), List(a.length()) { Server.of(a.getJSONObject(it)).name }) }
     fun restore(b: BackupInfo) {
-        val d = JSONObject(b.text).getJSONObject("data"); val old = servers.toList(); val e = sp.edit().clear()
+        val d = JSONObject(b.text).getJSONObject("data"); val old = servers.toList(); val mk = on("menukey", false); val e = sp.edit().clear().putBoolean("menukey", mk)
         for (k in d.keys()) when (val v = d.get(k)) { is Boolean -> e.putBoolean(k, v); is String -> e.putString(k, v) }
         e.commit(); data = null; servers.clear()
         val a = JSONArray(sp.getString("servers", "[]")); for (i in 0 until a.length()) servers.add(Server.of(a.getJSONObject(i)))
@@ -263,7 +266,7 @@ object Core {
     fun delete(s: Server) {
         val was = active === s
         servers.remove(s); saveServers(); cacheFile(s).delete(); loader.execute { try { epg.clear(s) } catch (e: Exception) { } }
-        sp.edit().remove("fav.${s.id}").remove("hide.${s.id}").remove("order.${s.id}").remove("hidem.${s.id}").remove("known.${s.id}").remove("cord.${s.id}").remove("chide.${s.id}").remove("own.${s.id}").remove("cin.${s.id}").remove("cout.${s.id}").remove("hides.${s.id}").remove("cont.${s.id}").remove("last.${s.id}").apply()
+        Local.uploadFile(s.id).delete(); sp.edit().remove("fsig.${s.id}").remove("fav.${s.id}").remove("hide.${s.id}").remove("order.${s.id}").remove("hidem.${s.id}").remove("known.${s.id}").remove("cord.${s.id}").remove("chide.${s.id}").remove("own.${s.id}").remove("cin.${s.id}").remove("cout.${s.id}").remove("hides.${s.id}").remove("cont.${s.id}").remove("last.${s.id}").apply()
         if (was) data = null
     }
 

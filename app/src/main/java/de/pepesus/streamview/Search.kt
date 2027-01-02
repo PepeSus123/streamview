@@ -46,7 +46,7 @@ class SearchScreen(a: MainActivity) : Screen(a) {
     override fun key(k: K, rep: Boolean): Boolean {
         when (k) { K.UP -> list.move(-1, rep); K.DOWN -> list.move(1, rep); K.REW, K.CHUP -> list.page(-1); K.FF, K.CHDN -> list.page(1)
             K.LEFT, K.RIGHT -> if (!rep) { tab = Math.floorMod(tab + if (k == K.LEFT) -1 else 1, 5); refresh(false) }
-            K.MENU -> ask()
+            K.MENU, K.OKLONG -> ask()
             K.OK -> rows.getOrNull(list.sel)?.let { h -> val now = nowSec(); val c = h.ch; val e = h.ev
                 if (c != null && e != null && e.end <= now) { a.closeAll(); a.playArchive(c, e) }
                 else if (c != null && e != null && e.start > now) a.push(EpgScreen(a, c, e.start))

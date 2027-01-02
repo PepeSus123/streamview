@@ -1,6 +1,6 @@
 # StreamView by PepeSus
 
-IPTV-Player für Fire TV Cube, Fire TV Stick und Samsung-Fernseher, zum Bedienen wie ein Enigma2-Receiver. Optisch angelehnt an den Skin KravenHD.
+IPTV-Player für Fire TV Cube, Fire TV Stick, Android-TV-Boxen und Samsung-Fernseher, zum Bedienen wie ein Enigma2-Receiver. Optisch angelehnt an den Skin KravenHD.
 
 > **StreamView enthält keine Sender, Filme oder Zugangsdaten.** Du brauchst einen eigenen, legalen Zugang (Xtream oder M3U).
 
@@ -8,7 +8,7 @@ IPTV-Player für Fire TV Cube, Fire TV Stick und Samsung-Fernseher, zum Bedienen
 
 ## Was die App kann
 
-- **Mehrere Server** (Xtream-Zugang oder M3U-Link), umschaltbar in der Kanalliste
+- **Mehrere Server** (Xtream-Zugang, M3U-Link oder M3U-Datei), umschaltbar in der Kanalliste
 - **Kanalliste** mit Mini-TV, laufender Sendung, Restzeit und Picons
 - **Bouquets** und einzelne **Sender** verschieben und ausblenden, auch mehrere auf einmal, dazu eigene **Favoriten** und **eigene Bouquets**
 - **EPG** je Sender und als Multi-EPG
@@ -26,11 +26,11 @@ Die Samsung-Version kann noch nicht alles davon, siehe [Samsung-Fernseher](#sams
 
 - Fire TV Cube und Fire TV Sticks mit **Fire OS**
 - Samsung-Fernsehern mit Tizen ab Baujahr 2017, getestet auf dem UE55MU7079
-- anderen Android-TV-Geräten ab Android 5.1 (nicht getestet)
+- anderen Android-TV-Geräten ab Android 5.1, getestet auf einer G1-Box
 
 **Nicht** auf Sticks mit **Vega OS**, zum Beispiel dem Fire TV Stick 4K Select. Dort lassen sich keine Android-Apps installieren.
 
-## Installieren auf Fire TV
+## Installieren auf Fire TV und Android TV
 
 1. Auf dem Fire TV die kostenlose App **Downloader** aus dem Amazon-Appstore installieren.
 2. Dem Downloader erlauben, Apps zu installieren: **Einstellungen → Mein Fire TV → Entwickleroptionen → Unbekannte Apps installieren → Downloader**.
@@ -46,7 +46,16 @@ Beim ersten Start zeigt StreamView einen QR-Code. Mit dem Handy scannen (gleiche
 
 Weitere Server: **☰ → Server verwalten**.
 
+### Eigene M3U-Datei
+
+- **Vom Gerät oder USB-Stick:** „M3U-Datei vom Gerät oder USB-Stick wählen“ und den Zugriff einmal erlauben. StreamView findet Listen meist von selbst und liest die Datei neu ein, sobald sie sich ändert.
+- **Per Handy oder PC:** QR-Code scannen und „M3U-Datei hochladen“. Mit demselben Namen ersetzt du die Liste später.
+
+Favoriten, Reihenfolge und eigene Bouquets bleiben dabei erhalten. Ab Android 11 zeigen manche Geräte nur Dateien mit der Endung `.m3u` oder `.m3u8` an.
+
 ## Bedienung
+
+**Fernbedienung ohne ☰-Taste?** Dann übernimmt in Listen langes Drücken auf OK. Das Hauptmenü kommt beim Fernsehen mit Zurück.
 
 ### Beim Fernsehen
 
@@ -115,9 +124,9 @@ Die Datei heißt `StreamView-Samsung.wgt` und liegt bei den [Releases](https://g
 3. **Developer Mode** einschalten, die IP-Adresse des PCs eintragen und den Fernseher neu starten.
 4. In Apps2Samsung den Fernseher und dann die `.wgt`-Datei auswählen und installieren. Je nach Modell ist einmal eine Anmeldung mit einem Samsung-Konto nötig.
 
-**Kann:** Xtream-Zugang, mehrere Server, Bouquets, eigene Bouquets, Favoriten, Sender verschieben und ausblenden, Mini-TV, EPG je Sender, Filme und Serien mit Weiterschauen.
+**Kann:** Xtream-Zugang, M3U-Link (ohne EPG), mehrere Server, Bouquets, eigene Bouquets, Favoriten, Sender verschieben und ausblenden, Mini-TV, EPG je Sender, Filme und Serien mit Weiterschauen.
 
-**Kann noch nicht:** M3U-Listen, Archiv, Multi-EPG, Ausweichquelle, Suche über alles, Sichern und Übertragen.
+**Kann noch nicht:** EPG bei M3U, lokale M3U-Dateien, Archiv, Multi-EPG, Ausweichquelle, Suche über alles, Sichern und Übertragen.
 
 | Taste | Funktion |
 |---|---|
